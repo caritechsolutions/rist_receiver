@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TV Guide (PSIP) - RIST Manager</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-primary: #0a0a0f;
+            --bg-secondary: #12121a;
+            --bg-tertiary: #1a1a24;
+            --bg-hover: #22222e;
+            --border-color: #2a2a3a;
+            --border-highlight: #3a3a4a;
+            --text-primary: #f0f0f0;
+            --text-secondary: #a0a0a0;
+            --text-muted: #606060;
+            --accent-blue: #3b82f6;
+            --accent-blue-dim: #2563eb;
+            --accent-green: #10b981;
+            --accent-green-dim: rgba(16, 185, 129, 0.15);
+            --accent-red: #ef4444;
+            --accent-red-dim: rgba(239, 68, 68, 0.15);
+            --accent-yellow: #f59e0b;
+            --accent-yellow-dim: rgba(245, 158, 11, 0.15);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            padding: 24px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        /* Header */
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 32px;
+            padding-bottom: 24px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .back-btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 40px;
+            height: 40px;
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            color: var(--text-secondary);
+            text-decoration: none;
+            transition: all 0.2s ease;
+        }
+
+        .back-btn:hover {
+            background: var(--bg-hover);
+            color: var(--text-primary);
+            border-color: var(--border-highlight);
+        }
+
+        .back-btn svg {
+            width: 20px;
+            height: 20px;
+        }
+
+        .header-info h1 {
+            font-size: 24px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .header-info p {
+            color: var(--text-secondary);
+            font-size: 14px;
+            margin-top: 4px;
+        }
+
+        .site-name {
+            color: var(--accent-blue);
+            font-size: 16px;
+            font-weight: 500;
+        }
+
+        .header-actions {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+        }
+
+        /* Buttons */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 18px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            border: none;
+            text-decoration: none;
+        }
+
+        .btn svg {
+            width: 18px;
+            height: 18px;
+        }
+
+        .btn-primary {
+            background: var(--accent-blue);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: var(--accent-blue-dim);
+        }
+
+        .btn-secondary {
+            background: var(--bg-tertiary);
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+        }
+
+        .btn-secondary:hover {
+            background: var(--bg-hover);
+            border-color: var(--border-highlight);
+        }
+
+        .btn-success {
+            background: var(--accent-green);
+            color: white;
+        }
+
+        .btn-success:hover {
+            background: #0ea472;
+        }
+
+        .btn-danger {
+            background: var(--accent-red);
+            color: white;
+        }
+
+        .btn-danger:hover {
+            background: #dc2626;
+        }
+
+        .btn-warning {
+            background: var(--accent-yellow);
+            color: black;
+        }
+
+        .btn-warning:hover {
+            background: #d97706;
+        }
+
+        .btn-sm {
+            padding: 6px 12px;
+            font-size: 12px;
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        /* Panels */
+        .panel {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            margin-bottom: 24px;
+            overflow: hidden;
+        }
+
+        .panel-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 20px 24px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .panel-header h2 {
+            font-size: 18px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .panel-header h2 svg {
+            width: 22px;
+            height: 22px;
+            color: var(--accent-blue);
+        }
+
+        .panel-body {
+            padding: 24px;
+        }
+
+        /* Status Badge */
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .status-badge.connected {
+            background: var(--accent-green-dim);
+            color: var(--accent-green);
+        }
+
+        .status-badge.disconnected {
+            background: var(--accent-red-dim);
+            color: var(--accent-red);
+        }
+
+        .status-badge.pending {
+            background: var(--accent-yellow-dim);
+            color: var(--accent-yellow);
+        }
+
+        .status-badge::before {
+            content: '';
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: currentColor;
+        }
+
+        /* Alert */
+        .alert {
+            padding: 12px 16px;
+            border-radius: 8px;
+            font-size: 14px;
+            margin-bottom: 16px;
+            display: none;
+        }
+
+        .alert.visible {
+            display: block;
+        }
+
+        .alert-success {
+            background: var(--accent-green-dim);
+            color: var(--accent-green);
+            border: 1px solid var(--accent-green);
+        }
+
+        .alert-error {
+            background: var(--accent-red-dim);
+            color: var(--accent-red);
+            border: 1px solid var(--accent-red);
+        }
+
+        .alert-warning {
+            background: var(--accent-yellow-dim);
+            color: var(--accent-yellow);
+            border: 1px solid var(--accent-yellow);
+        }
+
+        /* Form Elements */
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-group label {
+            display: block;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            margin-bottom: 8px;
+        }
+
+        .form-group input,
+        .form-group textarea,
+        .form-group select {
+            width: 100%;
+            padding: 12px 16px;
+            background: var(--bg-primary);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            color: var(--text-primary);
+            font-size: 14px;
+            font-family: 'JetBrains Mono', monospace;
+            transition: all 0.2s ease;
+        }
+
+        .form-group input:focus,
+        .form-group textarea:focus,
+        .form-group select:focus {
+            outline: none;
+            border-color: var(--accent-blue);
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+        }
+
+        .form-group textarea {
+            min-height: 200px;
+            resize: vertical;
+        }
+
+        .form-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+        }
+
+        .form-hint {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 6px;
+        }
+
+        /* PSIP page */
+        .lamp { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--text-muted); flex: none; }
+        .lamp.green { background: var(--accent-green); box-shadow: 0 0 8px var(--accent-green); }
+        .lamp.yellow { background: var(--accent-yellow); box-shadow: 0 0 8px var(--accent-yellow); }
+        .lamp.red { background: var(--accent-red); box-shadow: 0 0 8px var(--accent-red); }
+        .mux { display: flex; gap: 16px; align-items: flex-start; padding: 16px 0; border-bottom: 1px solid var(--border-color); }
+        .mux:last-child { border-bottom: none; }
+        .mux-main { flex: 1; min-width: 0; }
+        .mux-title { font-weight: 600; font-size: 16px; display: flex; align-items: center; gap: 10px; }
+        .mux-meta { color: var(--text-secondary); font-size: 13px; margin-top: 6px; line-height: 1.6; }
+        .mux-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+        .mono { font-family: 'JetBrains Mono', monospace; font-size: 12px; }
+        .pidbox { background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px 12px; margin-top: 8px; color: var(--text-primary); }
+        .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+        .ch-table { width: 100%; border-collapse: collapse; }
+        .ch-table th { text-align: left; font-size: 12px; color: var(--text-secondary); font-weight: 600; padding: 6px 6px; }
+        .ch-table td { padding: 4px 6px; vertical-align: top; }
+        .ch-table input, .ch-table select { width: 100%; padding: 8px 8px; background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); font-size: 13px; }
+        .ch-table .num { width: 70px; }
+        .ch-note { font-size: 11px; color: var(--text-muted); margin-top: 3px; min-height: 14px; }
+        .ch-note.err { color: var(--accent-red); }
+        .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 16px 0; }
+        .toolbar select { padding: 9px 10px; background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-primary); }
+        .empty { color: var(--text-muted); padding: 12px 0; }
+        .check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+        .check input { width: auto; }
+        @media (max-width: 900px) { .grid3 { grid-template-columns: 1fr; } .mux { flex-direction: column; } }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="header-left">
+                <a href="/" class="back-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+                </a>
+                <div class="header-info">
+                    <h1>TV Guide (PSIP)</h1>
+                    <p>Channel names, numbers, clock and programme guide for the modulators</p>
+                </div>
+            </div>
+            <div class="header-actions">
+                <button class="btn btn-secondary" onclick="logout()">Logout</button>
+            </div>
+        </header>
+
+        <div class="alert" id="alert"></div>
+
+        <div class="panel" id="installPanel" style="display:none">
+            <div class="panel-header"><h2>Not installed on this box</h2></div>
+            <div class="panel-body">
+                <p style="margin-bottom:12px">The PSIP generator is a separate install. Run this on the box, then reload this page:</p>
+                <div class="pidbox mono" id="installCmd"></div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-header">
+                <h2><span class="lamp" id="srcLamp"></span> Guide data source</h2>
+                <div style="display:flex;gap:8px">
+                    <button class="btn btn-secondary btn-sm" onclick="testSource()">Test</button>
+                    <button class="btn btn-secondary btn-sm" onclick="fetchNow()">Fetch guide now</button>
+                </div>
+            </div>
+            <div class="panel-body">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="srcUrl">CARI-IPTV server address</label>
+                        <input type="text" id="srcUrl" placeholder="https://player.caritech.net/api/v1/site">
+                        <div class="form-hint">Ends in /api/v1/site. Use the WireGuard address if the box reaches the server that way.</div>
+                    </div>
+                    <div class="form-group">
+                        <label for="srcKey">Site key</label>
+                        <input type="password" id="srcKey" autocomplete="off" placeholder="site_...">
+                        <div class="form-hint" id="srcKeyHint">From the CARI-IPTV admin panel, Site Keys page.</div>
+                    </div>
+                </div>
+                <button class="btn btn-primary" onclick="saveSource()">Save</button>
+                <span class="form-hint" id="srcResult" style="margin-left:12px"></span>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-header">
+                <h2>RF channels</h2>
+                <button class="btn btn-primary btn-sm" onclick="newMux()">Add RF channel</button>
+            </div>
+            <div class="panel-body" id="muxList"><div class="empty">Loading...</div></div>
+        </div>
+
+        <div class="panel" id="editor" style="display:none">
+            <div class="panel-header">
+                <h2 id="edTitle">RF channel</h2>
+                <button class="btn btn-secondary btn-sm" onclick="closeEditor()">Close</button>
+            </div>
+            <div class="panel-body">
+                <div class="grid3">
+                    <div class="form-group">
+                        <label for="edName">Name</label>
+                        <input type="text" id="edName" maxlength="32" placeholder="rf1">
+                        <div class="form-hint">Lowercase letters, digits, - and _</div>
+                    </div>
+                    <div class="form-group">
+                        <label for="edMode">TVs scan in</label>
+                        <select id="edMode" onchange="modeChanged()">
+                            <option value="tvct">Antenna / Air mode (8VSB)</option>
+                            <option value="cvct">Cable mode (QAM)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="edModulation">Modulation</label>
+                        <select id="edModulation">
+                            <option value="8vsb">8VSB</option>
+                            <option value="qam256">QAM 256</option>
+                            <option value="qam64">QAM 64</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="edTsid">Transport stream ID</label>
+                        <input type="text" id="edTsid" placeholder="1">
+                        <div class="form-hint">Must match the TS ID set on the modulator for this RF.</div>
+                    </div>
+                    <div class="form-group">
+                        <label for="edOutput">Send PSIP to</label>
+                        <input type="text" id="edOutput" placeholder="udp://239.10.10.1:5000">
+                        <div class="form-hint">Add this as a UDP input on the modulator.</div>
+                    </div>
+                    <div class="form-group">
+                        <label for="edHours">Guide length</label>
+                        <select id="edHours">
+                            <option value="12">12 hours</option>
+                            <option value="24" selected>24 hours</option>
+                            <option value="48">48 hours</option>
+                            <option value="72">72 hours</option>
+                        </select>
+                    </div>
+                </div>
+                <div style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:8px">
+                    <label class="check"><input type="checkbox" id="edDesc" checked> Send programme descriptions</label>
+                    <label class="check"><input type="checkbox" id="edFiller" checked> Fill gaps with "&lt;channel&gt; Programming"</label>
+                </div>
+
+                <div class="toolbar">
+                    <select id="addSource"></select>
+                    <button class="btn btn-secondary btn-sm" onclick="addFromSource()">Add and probe</button>
+                    <button class="btn btn-secondary btn-sm" onclick="addRow({})">Add blank row</button>
+                    <span class="form-hint">Probe reads the program number and PIDs from the stream. If the modulator remaps them, type the values it sends out.</span>
+                </div>
+
+                <div style="overflow-x:auto">
+                    <table class="ch-table">
+                        <thead><tr>
+                            <th style="min-width:150px">Channel name</th><th>Short (7)</th><th>Major</th><th>Minor</th>
+                            <th>Program</th><th>PCR PID</th><th style="min-width:220px">Streams (type,PID,language; ...)</th>
+                            <th style="min-width:180px">Guide from</th><th></th>
+                        </tr></thead>
+                        <tbody id="chRows"></tbody>
+                    </table>
+                </div>
+
+                <div class="toolbar">
+                    <button class="btn btn-primary" id="saveBtn" onclick="saveMux()">Save</button>
+                    <span class="form-hint">Saving a running RF updates the TVs within a few seconds. Table versions go up automatically.</span>
+                </div>
+                <div id="edPids"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = `${window.location.protocol}//${window.location.hostname}:5000`;
+        let statusData = null;
+        let guideChannels = null;
+        let rows = [];
+        let editingExisting = false;
+        let rowSeq = 0;
+
+        function esc(s) {
+            return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+        }
+
+        async function api(path, method, body) {
+            const opt = { method: method || 'GET', credentials: 'include' };
+            if (body !== undefined) { opt.headers = { 'Content-Type': 'application/json' }; opt.body = JSON.stringify(body); }
+            const r = await fetch(API_BASE + path, opt);
+            if (r.status === 401) { window.location.href = '/login.html'; throw new Error('Not logged in'); }
+            let data = null;
+            try { data = await r.json(); } catch (e) { data = null; }
+            if (!r.ok) throw new Error((data && data.detail) ? (typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail)) : ('Request failed (' + r.status + ')'));
+            return data;
+        }
+
+        function showAlert(msg, kind) {
+            const el = document.getElementById('alert');
+            el.className = 'alert visible alert-' + (kind || 'error');
+            el.textContent = msg;
+            clearTimeout(showAlert.t);
+            showAlert.t = setTimeout(() => { el.className = 'alert'; }, kind === 'success' ? 4000 : 9000);
+        }
+
+        async function checkAuth() {
+            try {
+                const r = await fetch(`${API_BASE}/auth/status`, { credentials: 'include' });
+                const d = await r.json();
+                if (!d.authenticated) { window.location.href = '/login.html'; return false; }
+                return true;
+            } catch (e) { window.location.href = '/login.html'; return false; }
+        }
+
+        async function logout() {
+            try { await fetch(`${API_BASE}/auth/logout`, { method: 'POST', credentials: 'include' }); } catch (e) {}
+            window.location.href = '/login.html';
+        }
+
+        function pidText(pids) {
+            // group consecutive PIDs: "8187 (0x1FFB), 7424-7431 (0x1D00-0x1D07)"
+            const hex = n => '0x' + n.toString(16).toUpperCase().padStart(4, '0');
+            const out = [];
+            const sorted = pids.slice();        // base PID first, then the EIT range, then the ETT range
+            let i = 0;
+            while (i < sorted.length) {
+                let j = i;
+                while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++;
+                out.push(i === j ? `${sorted[i]} (${hex(sorted[i])})` : `${sorted[i]}-${sorted[j]} (${hex(sorted[i])}-${hex(sorted[j])})`);
+                i = j + 1;
+            }
+            return out.join(', ');
+        }
+
+        // ---------------- status + RF list ----------------
+        async function loadStatus(first) {
+            try {
+                statusData = await api('/psip/status');
+            } catch (e) {
+                if (first) document.getElementById('muxList').innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+                return;
+            }
+            document.getElementById('installPanel').style.display = statusData.installed ? 'none' : 'block';
+            document.getElementById('installCmd').textContent = statusData.install_command;
+            const src = statusData.guide_source;
+            if (first) {
+                document.getElementById('srcUrl').value = src.url || '';
+                fillAddSource();
+            }
+            document.getElementById('srcLamp').className = 'lamp' + (src.key_set && src.url ? ' green' : '');
+            document.getElementById('srcKeyHint').textContent = src.key_set
+                ? 'A key is saved. Leave this empty to keep it.' : 'From the CARI-IPTV admin panel, Site Keys page.';
+            renderMuxes();
+        }
+
+        function renderMuxes() {
+            const list = document.getElementById('muxList');
+            if (!statusData.muxes.length) {
+                list.innerHTML = '<div class="empty">No RF channels yet. Add one for each modulator output that should carry a guide.</div>';
+                return;
+            }
+            list.innerHTML = statusData.muxes.map(m => {
+                const live = m.live;
+                let lamp = '', word = 'Stopped';
+                if (m.state === 'running') { lamp = (live && live.overruns > 0) ? 'yellow' : 'green'; word = lamp === 'yellow' ? 'Running, output rate is tight' : 'Running'; }
+                else if (m.state === 'failed') { lamp = 'red'; word = 'Failed'; }
+                const liveLine = live ? `<br>${live.events} programmes in the guide &middot; ${Math.round(live.bitrate / 1000)} kb/s &middot; table versions: MGT ${live.mgt_version}, VCT ${live.vct_version}` : '';
+                return `<div class="mux">
+                    <div class="mux-main">
+                        <div class="mux-title"><span class="lamp ${lamp}"></span>${esc(m.name)} <span class="form-hint">${esc(word)}</span></div>
+                        <div class="mux-meta">${m.mode === 'cvct' ? 'Cable mode' : 'Antenna mode'} &middot; TS ID ${m.tsid} &middot; ${m.channels} channel${m.channels === 1 ? '' : 's'} &middot; ${m.guide_hours} h guide &middot; to <span class="mono">${esc(m.output)}</span>${liveLine}</div>
+                        <div class="pidbox mono">Pass these PIDs through on the modulator: ${esc(pidText(m.pids))}</div>
+                    </div>
+                    <div class="mux-actions">
+                        ${m.state === 'running'
+                            ? `<button class="btn btn-warning btn-sm" data-act="stop" data-name="${esc(m.name)}">Stop</button>`
+                            : `<button class="btn btn-success btn-sm" data-act="start" data-name="${esc(m.name)}">Start</button>`}
+                        <button class="btn btn-secondary btn-sm" data-act="edit" data-name="${esc(m.name)}">Edit</button>
+                        <button class="btn btn-danger btn-sm" data-act="delete" data-name="${esc(m.name)}">Delete</button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        document.getElementById('muxList').addEventListener('click', async ev => {
+            const b = ev.target.closest('button[data-act]');
+            if (!b) return;
+            const name = b.dataset.name, act = b.dataset.act;
+            if (act === 'edit') { editMux(name); return; }
+            if (act === 'delete' && !confirm(`Delete RF "${name}"? Its guide stops and its settings are removed.`)) return;
+            b.disabled = true;
+            try {
+                if (act === 'delete') await api('/psip/muxes/' + encodeURIComponent(name), 'DELETE');
+                else await api('/psip/muxes/' + encodeURIComponent(name) + '/' + act, 'POST');
+                showAlert(act === 'start' ? `"${name}" started.` : act === 'stop' ? `"${name}" stopped.` : `"${name}" deleted.`, 'success');
+                if (act === 'delete' && document.getElementById('edName').value === name) closeEditor();
+            } catch (e) { showAlert(e.message); }
+            await loadStatus(false);
+        });
+
+        // ---------------- guide source ----------------
+        async function saveSource() {
+            try {
+                await api('/psip/guide-source', 'PUT', { url: document.getElementById('srcUrl').value, key: document.getElementById('srcKey').value });
+                document.getElementById('srcKey').value = '';
+                guideChannels = null;
+                showAlert('Guide source saved.', 'success');
+                await loadStatus(false);
+                await testSource();
+            } catch (e) { showAlert(e.message); }
+        }
+
+        async function loadGuideChannels(quiet) {
+            if (guideChannels) return guideChannels;
+            try {
+                guideChannels = await api('/psip/guide-channels');
+            } catch (e) {
+                guideChannels = null;
+                if (!quiet) showAlert(e.message);
+                return [];
+            }
+            return guideChannels;
+        }
+
+        async function testSource() {
+            const out = document.getElementById('srcResult');
+            out.textContent = 'Testing...';
+            guideChannels = null;
+            try {
+                const list = await api('/psip/guide-channels');
+                guideChannels = list;
+                const withData = list.filter(c => c.upcoming_programmes > 0).length;
+                out.textContent = `Connected: ${list.length} channels, ${withData} with guide data.`;
+                document.getElementById('srcLamp').className = 'lamp green';
+                refreshGuideSelects();
+            } catch (e) {
+                out.textContent = e.message;
+                document.getElementById('srcLamp').className = 'lamp red';
+            }
+        }
+
+        async function fetchNow() {
+            const out = document.getElementById('srcResult');
+            out.textContent = 'Fetching...';
+            try {
+                const r = await api('/psip/fetch-now', 'POST');
+                out.textContent = r.log || (r.ok ? 'Done.' : 'Fetch failed.');
+                document.getElementById('srcLamp').className = 'lamp ' + (r.ok ? 'green' : 'red');
+            } catch (e) { out.textContent = e.message; }
+        }
+
+        // ---------------- editor ----------------
+        function fillAddSource() {
+            const sel = document.getElementById('addSource');
+            const chans = (statusData && statusData.receiver_channels) || [];
+            sel.innerHTML = (chans.length ? '<option value="*">All receiver channels</option>' : '<option value="">No receiver channels found</option>')
+                + chans.map(c => `<option value="${esc(c.id)}">${esc(c.name)} (${esc(c.output)})</option>`).join('');
+        }
+
+        function modeChanged() {
+            const cable = document.getElementById('edMode').value === 'cvct';
+            const mod = document.getElementById('edModulation');
+            if (cable && mod.value === '8vsb') mod.value = 'qam256';
+            if (!cable) mod.value = '8vsb';
+        }
+
+        function esToText(es) {
+            return (es || []).map(e => '0x' + Number(e.type).toString(16).toUpperCase().padStart(2, '0') + ',' + e.pid + (e.lang ? ',' + e.lang : '')).join('; ');
+        }
+
+        function textToEs(text) {
+            const out = [];
+            String(text || '').split(';').map(s => s.trim()).filter(Boolean).forEach(part => {
+                const f = part.split(',').map(s => s.trim());
+                if (f.length < 2 || f[0] === '' || f[1] === '' || isNaN(Number(f[0])) || isNaN(Number(f[1]))) throw new Error(`Streams: "${part}" should be type,PID or type,PID,language`);
+                out.push({ type: Number(f[0]), pid: Number(f[1]), lang: f[2] || '' });
+            });
+            return out;
+        }
+
+        function guideOptions(selected) {
+            const list = guideChannels || [];
+            let html = '<option value="">None (dummy guide)</option>';
+            let found = false;
+            list.forEach(c => {
+                const sel = String(c.id) === String(selected);
+                if (sel) found = true;
+                html += `<option value="${c.id}"${sel ? ' selected' : ''}>${esc(c.name)} (${c.upcoming_programmes ? c.upcoming_programmes + ' programmes' : 'no guide data'})</option>`;
+            });
+            if (selected && !found) html += `<option value="${esc(selected)}" selected>Channel ID ${esc(selected)}</option>`;
+            return html;
+        }
+
+        function norm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+
+        function matchGuide(name) {
+            const n = norm(name);
+            if (!n || !guideChannels) return '';
+            const hit = guideChannels.find(c => norm(c.name) === n);
+            return hit ? String(hit.id) : '';
+        }
+
+        function nextNumber() {
+            // next free minor on the first row's major (or 1.1 when empty)
+            syncRows();
+            if (!rows.length) return { major: 1, minor: 1 };
+            const major = Number(rows[0].major) || 1;
+            const used = rows.filter(r => Number(r.major) === major).map(r => Number(r.minor) || 0);
+            return { major: major, minor: Math.max(0, ...used) + 1 };
+        }
+
+        function addRow(data, note) {
+            const num = nextNumber();
+            const row = Object.assign({ id: ++rowSeq, name: '', short_name: '', major: num.major, minor: num.minor, program: '', pcr_pid: '', es: [], epg_id: '', source: '', note: note || '', noteErr: false }, data);
+            row.esText = esToText(row.es);
+            if (!row.epg_id) row.epg_id = matchGuide(row.name);
+            rows.push(row);
+            renderRows();
+            return row;
+        }
+
+        function renderRows() {
+            const body = document.getElementById('chRows');
+            body.innerHTML = rows.map(r => `<tr data-id="${r.id}">
+                <td><input data-f="name" value="${esc(r.name)}" maxlength="100"><div class="ch-note${r.noteErr ? ' err' : ''}">${esc(r.note)}</div></td>
+                <td><input data-f="short_name" value="${esc(r.short_name)}" maxlength="7" style="width:90px"></td>
+                <td><input data-f="major" value="${esc(r.major)}" class="num"></td>
+                <td><input data-f="minor" value="${esc(r.minor)}" class="num"></td>
+                <td><input data-f="program" value="${esc(r.program)}" class="num"></td>
+                <td><input data-f="pcr_pid" value="${esc(r.pcr_pid)}" class="num"></td>
+                <td><input data-f="esText" value="${esc(r.esText)}" class="mono" placeholder="0x02,288; 0x81,289,eng"></td>
+                <td><select data-f="epg_id">${guideOptions(r.epg_id)}</select></td>
+                <td style="white-space:nowrap">
+                    ${r.source ? `<button class="btn btn-secondary btn-sm" data-act="probe">Probe</button>` : ''}
+                    <button class="btn btn-danger btn-sm" data-act="remove">Remove</button>
+                </td></tr>`).join('') || '<tr><td colspan="9" class="empty">No channels yet. Pick a receiver channel above and press Add and probe.</td></tr>';
+        }
+
+        function syncRows() {
+            document.querySelectorAll('#chRows tr[data-id]').forEach(tr => {
+                const row = rows.find(r => r.id === Number(tr.dataset.id));
+                if (!row) return;
+                tr.querySelectorAll('[data-f]').forEach(el => { row[el.dataset.f] = el.value; });
+            });
+        }
+
+        function refreshGuideSelects() {
+            syncRows();
+            rows.forEach(r => { if (!r.epg_id) r.epg_id = matchGuide(r.name); });
+            renderRows();
+        }
+
+        document.getElementById('chRows').addEventListener('click', ev => {
+            const b = ev.target.closest('button[data-act]');
+            if (!b) return;
+            const id = Number(b.closest('tr').dataset.id);
+            syncRows();
+            if (b.dataset.act === 'remove') { rows = rows.filter(r => r.id !== id); renderRows(); }
+            if (b.dataset.act === 'probe') probeRow(rows.find(r => r.id === id));
+        });
+
+        async function probeRow(row) {
+            if (!row || !row.source) return;
+            row.note = 'Probing ' + row.source + ' ...'; row.noteErr = false;
+            renderRows();
+            let data;
+            try {
+                data = await api('/psip/probe', 'POST', { url: row.source });
+            } catch (e) {
+                syncRows();
+                row.note = e.message; row.noteErr = true;
+                renderRows();
+                return;
+            }
+            syncRows();
+            const progs = data.programs || [];
+            const apply = (r, p) => {
+                r.program = p.program; r.pcr_pid = p.pcr_pid; r.es = p.streams.map(s => ({ type: s.type, pid: s.pid, lang: s.lang }));
+                r.esText = esToText(r.es);
+                r.note = 'Probed: ' + p.streams.map(s => s.codec || ('type ' + s.type)).join(', ') + (data.tsid >= 0 ? ' (input TS ID ' + data.tsid + ')' : '');
+                r.noteErr = false;
+            };
+            apply(row, progs[0]);
+            // a multi-program stream: one more row per extra program
+            progs.slice(1).forEach(p => {
+                if (rows.some(r => r.source === row.source && Number(r.program) === p.program)) return;
+                const extra = addRow({ name: row.name + ' ' + p.program, source: row.source });
+                apply(extra, p);
+            });
+            renderRows();
+        }
+
+        async function addFromSource() {
+            const v = document.getElementById('addSource').value;
+            const chans = (statusData && statusData.receiver_channels) || [];
+            const pick = v === '*' ? chans : chans.filter(c => c.id === v);
+            if (!pick.length) { showAlert('No receiver channel to add.'); return; }
+            await loadGuideChannels(true);
+            syncRows();
+            const added = [];
+            pick.forEach(c => {
+                if (rows.some(r => r.source === c.output)) return;
+                added.push(addRow({ name: String(c.name), source: c.output }));
+            });
+            if (!added.length) { showAlert('Those channels are already in the list.', 'warning'); return; }
+            for (const r of added) await probeRow(r);
+        }
+
+        function showEditor(title) {
+            document.getElementById('edTitle').textContent = title;
+            document.getElementById('editor').style.display = 'block';
+            document.getElementById('edPids').innerHTML = '';
+            document.getElementById('editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        function closeEditor() { document.getElementById('editor').style.display = 'none'; rows = []; }
+
+        async function newMux() {
+            editingExisting = false;
+            rows = [];
+            await loadGuideChannels(true);
+            const n = (statusData ? statusData.muxes.length : 0) + 1;
+            document.getElementById('edName').value = 'rf' + n;
+            document.getElementById('edName').disabled = false;
+            document.getElementById('edMode').value = 'tvct';
+            document.getElementById('edModulation').value = '8vsb';
+            document.getElementById('edTsid').value = n;
+            document.getElementById('edOutput').value = 'udp://239.10.10.' + n + ':5000';
+            document.getElementById('edHours').value = '24';
+            document.getElementById('edDesc').checked = true;
+            document.getElementById('edFiller').checked = true;
+            renderRows();
+            showEditor('New RF channel');
+        }
+
+        async function editMux(name) {
+            let mux;
+            try { mux = await api('/psip/muxes/' + encodeURIComponent(name)); } catch (e) { showAlert(e.message); return; }
+            await loadGuideChannels(true);
+            editingExisting = true;
+            document.getElementById('edName').value = mux.name;
+            document.getElementById('edName').disabled = true;
+            document.getElementById('edMode').value = mux.mode;
+            document.getElementById('edModulation').value = mux.modulation;
+            document.getElementById('edTsid').value = mux.tsid;
+            document.getElementById('edOutput').value = mux.output;
+            const hours = document.getElementById('edHours');
+            if (![...hours.options].some(o => o.value === String(mux.guide_hours))) hours.add(new Option(mux.guide_hours + ' hours', String(mux.guide_hours)));
+            hours.value = String(mux.guide_hours);
+            document.getElementById('edDesc').checked = !!mux.descriptions;
+            document.getElementById('edFiller').checked = !!mux.filler;
+            rows = [];
+            mux.channels.forEach(c => { rows.push(Object.assign({ id: ++rowSeq, note: '', noteErr: false }, c, { esText: esToText(c.es), pcr_pid: c.pcr_pid || '' })); });
+            renderRows();
+            showEditor('RF channel: ' + mux.name);
+        }
+
+        async function saveMux() {
+            syncRows();
+            const name = document.getElementById('edName').value.trim();
+            let channels;
+            try {
+                channels = rows.map(r => ({
+                    name: r.name, short_name: r.short_name, major: r.major, minor: r.minor, program: r.program,
+                    pcr_pid: r.pcr_pid === '' ? 0 : r.pcr_pid, es: textToEs(r.esText), epg_id: r.epg_id, source: r.source,
+                }));
+            } catch (e) { showAlert(e.message); return; }
+            const body = {
+                mode: document.getElementById('edMode').value,
+                modulation: document.getElementById('edModulation').value,
+                tsid: document.getElementById('edTsid').value.trim(),
+                output: document.getElementById('edOutput').value.trim(),
+                guide_hours: Number(document.getElementById('edHours').value),
+                descriptions: document.getElementById('edDesc').checked,
+                filler: document.getElementById('edFiller').checked,
+                channels: channels,
+            };
+            const btn = document.getElementById('saveBtn');
+            btn.disabled = true;
+            try {
+                const r = await api('/psip/muxes/' + encodeURIComponent(name), 'PUT', body);
+                editingExisting = true;
+                document.getElementById('edName').disabled = true;
+                document.getElementById('edPids').innerHTML = '<div class="pidbox mono">Saved. Pass these PIDs through on the modulator: ' + esc(pidText(r.pids)) + '</div>';
+                showAlert(`"${name}" saved.`, 'success');
+                await loadStatus(false);
+            } catch (e) { showAlert(e.message); }
+            btn.disabled = false;
+        }
+
+        (async function init() {
+            if (!await checkAuth()) return;
+            await loadStatus(true);
+            setInterval(() => loadStatus(false), 5000);
+        })();
+    </script>
+</body>
+</html>

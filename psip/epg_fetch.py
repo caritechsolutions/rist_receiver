@@ -103,11 +103,15 @@ def main():
             failed += 1
             continue
         sched = top.get("schedule", "")
+        try:                                     # cover everything this RF's guide shows
+            want = max(hours, int(top.get("eit_count", "8"), 0) * 3 + 3)
+        except ValueError:
+            want = hours
         ids = sorted({i for i in ids if i.isdigit()}, key=int)
         if not sched or not ids:
             continue
         try:
-            rows = fetch(base, key, ids, hours, timeout)
+            rows = fetch(base, key, ids, min(want, 100), timeout)
         except (urllib.error.URLError, OSError, ValueError) as e:
             log("%s: fetch failed (%s); keeping the existing guide" % (name, e))
             failed += 1

@@ -54,6 +54,15 @@ named by the numeric `epg_id` lines and rewrites that config's schedule file.
 - If the server cannot be reached, or returns nothing for a channel, the last good guide is kept.
 - Run it by hand with `sudo psip-epg-fetch`; check it with `journalctl -u psip-epg-fetch`.
 
+## GUI
+
+The RIST receiver GUI has a **TV Guide** page (`psip.html`, linked from the dashboard). It sets the
+guide source, probes the receiver's channels for program numbers and PIDs, lets you set channel
+numbers and pick each channel's guide, and starts or stops each RF. What it saves goes to
+`/etc/psipgen/<name>.json`, and the `.conf` file is generated from that, so edit on the page.
+
+`psipgen -p udp://address:port` is the probe the page uses; it prints the stream's programs and PIDs as JSON.
+
 ## Not included yet
 
 Ratings (RRT / content advisory), caption service descriptors and daylight-saving flags.

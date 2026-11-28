@@ -9,6 +9,8 @@
  * No external libraries.
  *
  * Usage: psipgen -c /etc/psipgen/<name>.conf [-t seconds_time_shift]
+ *        psipgen -p udp://address:port [-w seconds] [-i local_ip]
+ *            probe a transport stream and print its programs and PIDs as JSON
  */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
@@ -749,16 +751,185 @@ static time_t mtime_of(const char *p)
 
 static void on_sig(int s) { if (s == SIGHUP) g_reload = 1; else g_stop = 1; }
 
+/* ---------- probe: read PAT + PMTs from a UDP transport stream ---------- */
+#define PROBE_MAX_PROG 64
+
+typedef struct { int pid, len, need; uint8_t buf[4096 + 188]; int done; } asm_t;
+
+typedef struct {
+    int number, pmt_pid, pcr_pid, nes, got;
+    struct { int type, pid; char lang[4]; char codec[20]; } es[16];
+    asm_t a;
+} pprog_t;
+
+/* feed one TS packet into a section assembler; returns 1 when a full section is held */
+static int asm_feed(asm_t *a, const uint8_t *p)
+{
+    if (a->done) return 1;
+    int pusi = p[1] & 0x40, afc = (p[3] >> 4) & 3, off = 4;
+    if (!(afc & 1)) return 0;
+    if (afc & 2) off += 1 + p[4];
+    if (off >= 188) return 0;
+    if (pusi) {
+        int ptr = p[off++];
+        if (a->len > 0 && a->need > 0 && a->len < a->need) {           /* tail of the previous section */
+            int c = ptr; if (c > 188 - off) c = 188 - off;
+            if (a->len + c <= (int)sizeof a->buf) { memcpy(a->buf + a->len, p + off, c); a->len += c; }
+            if (a->len >= a->need) { a->done = 1; return 1; }
+        }
+        off += ptr;
+        if (off >= 188) return 0;
+        a->len = 0; a->need = 0;
+    } else if (a->len == 0) return 0;                                  /* wait for a section start */
+    int c = 188 - off;
+    if (a->len + c > (int)sizeof a->buf) { a->len = 0; return 0; }
+    memcpy(a->buf + a->len, p + off, c);
+    a->len += c;
+    if (!a->need && a->len >= 3) {
+        if (a->buf[0] == 0xFF) { a->len = 0; return 0; }
+        a->need = (((a->buf[1] & 0x0F) << 8) | a->buf[2]) + 3;
+    }
+    if (a->need && a->len >= a->need) {
+        if (crc32m(a->buf, a->need) != 0) { a->len = 0; a->need = 0; return 0; }
+        a->done = 1;
+        return 1;
+    }
+    return 0;
+}
+
+static const char *codec_name(int t)
+{
+    switch (t) {
+    case 0x01: return "MPEG-1 video"; case 0x02: return "MPEG-2 video";
+    case 0x03: case 0x04: return "MPEG audio"; case 0x0F: return "AAC";
+    case 0x11: return "AAC (LATM)"; case 0x1B: return "H.264";
+    case 0x24: return "HEVC"; case 0x81: return "AC-3"; case 0x87: return "E-AC-3";
+    case 0x86: return "SCTE-35"; default: return "";
+    }
+}
+
+static int probe(const char *url, int wait_s, const char *iface)
+{
+    char host[100];
+    int port;
+    if (sscanf(url, "udp://%99[^:]:%d", host, &port) != 2) { fprintf(stderr, "probe: url must be udp://address:port\n"); return 2; }
+    if (host[0] == '@') memmove(host, host + 1, strlen(host));
+    struct in_addr grp;
+    if (inet_pton(AF_INET, host, &grp) != 1) { fprintf(stderr, "probe: bad address %s\n", host); return 2; }
+    int s = socket(AF_INET, SOCK_DGRAM, 0), one = 1;
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+#ifdef SO_REUSEPORT
+    setsockopt(s, SOL_SOCKET, SO_REUSEPORT, &one, sizeof one);
+#endif
+    int multicast = (ntohl(grp.s_addr) >> 28) == 0xE;
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(port) };
+    a.sin_addr.s_addr = multicast ? grp.s_addr : htonl(INADDR_ANY);
+    if (bind(s, (struct sockaddr *)&a, sizeof a) < 0) { fprintf(stderr, "probe: bind: %s\n", strerror(errno)); return 1; }
+    if (multicast) {
+        struct ip_mreq m = { .imr_multiaddr = grp };
+        m.imr_interface.s_addr = htonl(INADDR_ANY);
+        if (iface && *iface) inet_pton(AF_INET, iface, &m.imr_interface);
+        if (setsockopt(s, IPPROTO_IP, IP_ADD_MEMBERSHIP, &m, sizeof m) < 0) { fprintf(stderr, "probe: join: %s\n", strerror(errno)); return 1; }
+    }
+    struct timeval tv = { 0, 200000 };
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+
+    static asm_t pat;
+    static pprog_t prog[PROBE_MAX_PROG];
+    int nprog = 0, tsid = -1, got_all = 0;
+    long npk = 0;
+    uint8_t d[65536];
+    int64_t end = mono_ms() + wait_s * 1000LL;
+    while (mono_ms() < end && !got_all) {
+        ssize_t n = recv(s, d, sizeof d, 0);
+        if (n < 188) continue;
+        int off = (n % 188 == 12 && d[12] == 0x47) ? 12 : 0;          /* RTP header */
+        for (; off + 188 <= n; off += 188) {
+            const uint8_t *p = d + off;
+            if (p[0] != 0x47) break;
+            npk++;
+            int pid = ((p[1] & 0x1F) << 8) | p[2];
+            if (pid == 0 && tsid < 0 && asm_feed(&pat, p) && pat.buf[0] == 0x00) {
+                tsid = (pat.buf[3] << 8) | pat.buf[4];
+                for (int i = 8; i + 4 <= pat.need - 4 && nprog < PROBE_MAX_PROG; i += 4) {
+                    int num = (pat.buf[i] << 8) | pat.buf[i + 1];
+                    if (!num) continue;
+                    prog[nprog].number = num;
+                    prog[nprog].pmt_pid = ((pat.buf[i + 2] & 0x1F) << 8) | pat.buf[i + 3];
+                    nprog++;
+                }
+            } else if (pid == 0 && tsid < 0 && pat.done) { pat.done = 0; pat.len = 0; pat.need = 0; }
+            for (int k = 0; k < nprog; k++) {
+                pprog_t *g = &prog[k];
+                if (g->got || g->pmt_pid != pid || !asm_feed(&g->a, p)) continue;
+                const uint8_t *b = g->a.buf;
+                if (b[0] != 0x02 || ((b[3] << 8) | b[4]) != g->number) { g->a.done = 0; g->a.len = 0; g->a.need = 0; continue; }
+                g->pcr_pid = ((b[8] & 0x1F) << 8) | b[9];
+                int i = 12 + (((b[10] & 0x0F) << 8) | b[11]), stop = g->a.need - 4;
+                while (i + 5 <= stop && g->nes < 16) {
+                    int type = b[i], epid = ((b[i + 1] & 0x1F) << 8) | b[i + 2];
+                    int il = ((b[i + 3] & 0x0F) << 8) | b[i + 4], j = i + 5, je = j + il;
+                    const char *codec = codec_name(type);
+                    char lang[4] = "";
+                    for (; j + 2 <= je && je <= stop; j += 2 + b[j + 1]) {
+                        int tag = b[j], dl = b[j + 1];
+                        if (tag == 0x0A && dl >= 3) { memcpy(lang, b + j + 2, 3); lang[3] = 0; }
+                        if (type == 0x06) {
+                            if (tag == 0x6A) codec = "AC-3";
+                            else if (tag == 0x7A) codec = "E-AC-3";
+                            else if (tag == 0x05 && dl >= 4 && !memcmp(b + j + 2, "AC-3", 4)) codec = "AC-3";
+                            else if (tag == 0x59) codec = "DVB subtitles";
+                            else if (tag == 0x56) codec = "Teletext";
+                        }
+                    }
+                    for (int q = 0; q < 3; q++) if (lang[q] && !isalpha((unsigned char)lang[q])) lang[0] = 0;
+                    g->es[g->nes].type = type; g->es[g->nes].pid = epid;
+                    memcpy(g->es[g->nes].lang, lang, 4);
+                    snprintf(g->es[g->nes].codec, sizeof g->es[0].codec, "%s", codec);
+                    g->nes++;
+                    i = je;
+                }
+                g->got = 1;
+            }
+            if (tsid >= 0) { got_all = nprog > 0; for (int k = 0; k < nprog; k++) if (!prog[k].got) got_all = 0; }
+        }
+    }
+    close(s);
+    printf("{\"url\":\"%s\",\"packets\":%ld,\"tsid\":%d,\"programs\":[", url, npk, tsid);
+    int first = 1;
+    for (int k = 0; k < nprog; k++) {
+        pprog_t *g = &prog[k];
+        if (!g->got) continue;
+        printf("%s{\"program\":%d,\"pmt_pid\":%d,\"pcr_pid\":%d,\"streams\":[", first ? "" : ",", g->number, g->pmt_pid, g->pcr_pid);
+        first = 0;
+        for (int e = 0; e < g->nes; e++)
+            printf("%s{\"type\":%d,\"pid\":%d,\"lang\":\"%s\",\"codec\":\"%s\"}", e ? "," : "",
+                   g->es[e].type, g->es[e].pid, g->es[e].lang, g->es[e].codec);
+        printf("]}");
+    }
+    printf("]}\n");
+    return npk == 0 ? 3 : (first ? 4 : 0);
+}
+
 int main(int argc, char **argv)
 {
-    int opt;
-    while ((opt = getopt(argc, argv, "c:t:")) != -1) {
+    int opt, probe_wait = 4;
+    const char *probe_url = NULL, *probe_if = NULL;
+    while ((opt = getopt(argc, argv, "c:t:p:w:i:")) != -1) {
         if (opt == 'c') cfg_path = optarg;
         else if (opt == 't') time_shift = atol(optarg);
+        else if (opt == 'p') probe_url = optarg;
+        else if (opt == 'w') probe_wait = atoi(optarg);
+        else if (opt == 'i') probe_if = optarg;
         else cfg_path = NULL;
     }
-    if (!cfg_path) { fprintf(stderr, "usage: psipgen -c config [-t time_shift_seconds]\n"); return 2; }
     crc_init();
+    if (probe_url) return probe(probe_url, probe_wait < 1 ? 1 : probe_wait > 30 ? 30 : probe_wait, probe_if);
+    if (!cfg_path) {
+        fprintf(stderr, "usage: psipgen -c config [-t time_shift_seconds]\n"
+                        "       psipgen -p udp://address:port [-w seconds] [-i local_ip]\n");
+        return 2;
+    }
     if (cfg_load(cfg_path, &cfg) < 0) return 1;
     strcpy(slot[S_MGT].name, "mgt");
     strcpy(slot[S_VCT].name, "vct");

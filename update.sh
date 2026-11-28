@@ -76,7 +76,8 @@ download_latest() {
     cd "$TEMP_DIR"
     
     # Clone the repo
-    git clone --quiet https://github.com/caritechsolutions/rist_receiver.git
+    # RIST_BRANCH=name lets a box try a branch before it is merged (default: main)
+    git clone --quiet --branch "${RIST_BRANCH:-main}" https://github.com/caritechsolutions/rist_receiver.git
     
     echo -e "${GREEN}Download complete.${NC}"
 }
@@ -91,6 +92,12 @@ update_api() {
         echo -e "  Updated: rist_api.py"
     fi
     
+    # Update PSIP (TV guide) routes
+    if [ -f "$TEMP_DIR/rist_receiver/psip_api.py" ]; then
+        cp "$TEMP_DIR/rist_receiver/psip_api.py" /root/rist/psip_api.py
+        echo -e "  Updated: psip_api.py"
+    fi
+
     # Update failover script
     if [ -f "$TEMP_DIR/rist_receiver/rist-failover.py" ]; then
         cp "$TEMP_DIR/rist_receiver/rist-failover.py" /root/rist/rist-failover.py
@@ -108,7 +115,7 @@ update_web() {
     echo -e "${YELLOW}Updating web interface...${NC}"
     
     # List of web files to update
-    WEB_FILES=("index.html" "stats.html" "dash.html" "edit.html" "channel_config.html" "login.html" "settings.html")
+    WEB_FILES=("index.html" "stats.html" "dash.html" "edit.html" "channel_config.html" "login.html" "settings.html" "psip.html")
     
     for file in "${WEB_FILES[@]}"; do
         if [ -f "$TEMP_DIR/rist_receiver/web/$file" ]; then

@@ -2811,6 +2811,14 @@ async def revert_config():
         raise HTTPException(status_code=500, detail=f"Failed to revert config: {str(e)}")
 
 
+# PSIP (ATSC channel map + TV guide) routes live in their own module
+try:
+    import psip_api
+    app.include_router(psip_api.router, dependencies=[Depends(require_auth)])
+except Exception as e:
+    logger.warning(f"PSIP routes not loaded: {e}")
+
+
 if __name__ == "__main__":
     import uvicorn
     
