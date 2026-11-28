@@ -742,6 +742,18 @@
 
     <script>
         const API_BASE = `${window.location.protocol}//${window.location.hostname}:5000`;
+
+        // Every API call carries the session cookie, and a rejected session goes back to the login page
+        (function () {
+            const plainFetch = window.fetch.bind(window);
+            window.fetch = function (url, options) {
+                if (typeof url !== 'string' || url.indexOf(API_BASE) !== 0) return plainFetch(url, options);
+                return plainFetch(url, Object.assign({ credentials: 'include' }, options || {})).then(function (response) {
+                    if (response.status === 401 && url.indexOf('/auth/') === -1) window.location.href = '/login.html';
+                    return response;
+                });
+            };
+        })();
         const MAX_DATA_POINTS = 50;
         
         let cpuChart, bandwidthChart;

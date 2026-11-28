@@ -156,8 +156,14 @@ async def require_auth(request: Request):
     return session
 
 
-# Public endpoints that don't require auth
-PUBLIC_PATHS = ["/auth/login", "/auth/status", "/auth/logout", "/docs", "/openapi.json", "/"]
+# Public endpoints that don't require auth.
+# "/" must be matched exactly: as a prefix it matches every path and switches the login check off.
+PUBLIC_PATHS = ["/auth/login", "/auth/status", "/auth/logout", "/docs", "/openapi.json"]
+PUBLIC_EXACT = ["/"]
+
+# Services on this box (rist-failover, the API's own keepalive calls) talk to the API over
+# loopback without a session, so loopback is trusted. Everything else needs a login.
+LOCAL_CLIENTS = ("127.0.0.1", "::1", "localhost")
 
 
 # Custom CORS middleware that handles credentials properly
@@ -202,15 +208,26 @@ class AuthMiddleware(BaseHTTPMiddleware):
         
         # Skip auth for public paths
         path = request.url.path
-        if any(path.startswith(p) for p in PUBLIC_PATHS):
+        if path in PUBLIC_EXACT or any(path.startswith(p) for p in PUBLIC_PATHS):
+            return await call_next(request)
+
+        # Local services on this box do not log in
+        if request.client and request.client.host in LOCAL_CLIENTS:
             return await call_next(request)
         
         # Check for valid session
         token = request.cookies.get("session_token")
         if not token or not validate_session(token):
+            # This middleware runs outside the CORS one, so add the CORS headers here;
+            # without them the browser hides the 401 from the page.
+            origin = request.headers.get("origin", "")
             return JSONResponse(
                 status_code=401,
-                content={"detail": "Not authenticated"}
+                content={"detail": "Not authenticated"},
+                headers={
+                    "Access-Control-Allow-Origin": origin if origin else "*",
+                    "Access-Control-Allow-Credentials": "true",
+                }
             )
         
         # Clean up expired sessions periodically
