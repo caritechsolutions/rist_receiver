@@ -1,0 +1,14 @@
+[Unit]
+Description=ATSC PSIP generator (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/psipgen -c /etc/psipgen/%i.conf
+RuntimeDirectory=psipgen
+RuntimeDirectoryPreserve=yes
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
