@@ -43,6 +43,17 @@ ids are ignored. Gaps, and channels with no lines at all, are filled with hourly
 "<channel name> Programming" blocks (set `filler_title` per channel to change the text,
 or `filler = 0` to switch this off).
 
+## Guide data from CARI-IPTV
+
+`psip-epg-fetch` runs every 15 minutes (systemd timer). It reads `/etc/psipgen/fetch.ini`
+(server address and site key) and, for each `/etc/psipgen/<name>.conf`, fetches the channels
+named by the numeric `epg_id` lines and rewrites that config's schedule file.
+
+- Set each channel's `epg_id` to its CARI-IPTV channel ID.
+- Create the site key on the CARI-IPTV server: `php scripts/site-key.php add "Site name"`.
+- If the server cannot be reached, or returns nothing for a channel, the last good guide is kept.
+- Run it by hand with `sudo psip-epg-fetch`; check it with `journalctl -u psip-epg-fetch`.
+
 ## Not included yet
 
 Ratings (RRT / content advisory), caption service descriptors and daylight-saving flags.

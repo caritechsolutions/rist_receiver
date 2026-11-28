@@ -26,10 +26,17 @@ rm -rf "$BUILD"
 
 mkdir -p /etc/psipgen /var/lib/psipgen
 install -m 644 "$SRC/example.conf" /etc/psipgen/example.conf.sample
+install -m 755 "$SRC/epg_fetch.py" /usr/local/bin/psip-epg-fetch
+install -m 644 "$SRC/fetch.ini.sample" /etc/psipgen/fetch.ini.sample
+if [ ! -f /etc/psipgen/fetch.ini ]; then
+    install -m 600 "$SRC/fetch.ini.sample" /etc/psipgen/fetch.ini
+fi
 
 if command -v systemctl >/dev/null && [ -d /etc/systemd/system ]; then
     install -m 644 "$SRC/psipgen@.service" /etc/systemd/system/psipgen@.service
+    install -m 644 "$SRC/psip-epg-fetch.service" "$SRC/psip-epg-fetch.timer" /etc/systemd/system/
     systemctl daemon-reload || true
+    systemctl enable --now psip-epg-fetch.timer || true
     # restart any instances that are already running so they pick up the new binary
     for u in $(systemctl list-units --plain --no-legend 'psipgen@*' 2>/dev/null | awk '{print $1}'); do
         systemctl restart "$u" || true
@@ -39,5 +46,6 @@ fi
 echo
 echo "psipgen installed: /usr/local/bin/psipgen"
 echo "Sample config:     /etc/psipgen/example.conf.sample"
+echo "Guide source:      /etc/psipgen/fetch.ini  (set the CARI-IPTV address and site key)"
 echo "Start one RF:      cp the sample to /etc/psipgen/<name>.conf, edit it, then"
 echo "                   systemctl enable --now psipgen@<name>"

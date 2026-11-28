@@ -1,0 +1,6 @@
+# Where psip-epg-fetch gets guide data. Copy to /etc/psipgen/fetch.ini.
+# In each /etc/psipgen/<name>.conf, set every channel's epg_id to its CARI-IPTV channel ID.
+
+url = http://10.8.0.1/api/v1/site      # CARI-IPTV server, reached over WireGuard
+key = site_PASTE_THE_KEY_HERE          # from: php scripts/site-key.php add "Site name"
+hours = 30                             # how far ahead to fetch
