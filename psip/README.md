@@ -61,6 +61,11 @@ guide source, probes the receiver's channels for program numbers and PIDs, lets 
 numbers and pick each channel's guide, and starts or stops each RF. What it saves goes to
 `/etc/psipgen/<name>.json`, and the `.conf` file is generated from that, so edit on the page.
 
+Each running RF has a **Guide** button showing the grid exactly as it is being sent (psipgen writes
+it to `/run/psipgen/<name>.guide.json` on every rebuild). Clicking a programme lets you change its
+title and description for this box only. Edits are kept in `/var/lib/psipgen/<name>.overrides.tsv`,
+reach the TVs within a few seconds, and drop away if the feed later replaces that programme.
+
 `psipgen -p udp://address:port` is the probe the page uses; it prints the stream's programs and PIDs as JSON.
 
 ## Not included yet

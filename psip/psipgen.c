@@ -28,6 +28,9 @@
 #include <time.h>
 #include <unistd.h>
 
+/* Bumped when the config gains keys an older binary would reject (2: guide, overrides, key) */
+#define PSIPGEN_VERSION 2
+
 #define GPS_EPOCH   315964800LL /* 1980-01-06 00:00:00 UTC as Unix time */
 #define WINDOW      10800       /* each EIT covers 3 hours */
 #define PSIP_PID    0x1FFB
@@ -41,7 +44,7 @@
 typedef struct { int type, pid; char lang[4]; } es_t;
 
 typedef struct {
-    char name[128], short_name[32], epg_id[64], filler_title[128];
+    char name[128], short_name[32], epg_id[64], filler_title[128], key[24];
     int major, minor, program, source_id, pcr_pid, hidden, service_type, nes;
     es_t es[MAX_ES];
 } chan_t;
@@ -50,12 +53,13 @@ typedef struct {
     int cable, tsid, modulation, eit_count, eit_pid_base, ett_pid_base;
     int gps_utc_offset, bitrate, max_bitrate, ttl, ett_enable, filler;
     int iv_mgt, iv_vct, iv_stt, iv_eit0, iv_eit1, iv_eitn, iv_ett0, iv_ettn;
-    char output[128], iface[64], schedule[256], state[256], status[256];
+    char output[128], iface[64], schedule[256], state[256], status[256], guide[256], overrides[256];
     chan_t ch[MAX_CH];
     int nch;
 } cfg_t;
 
-typedef struct { int ch, id, dur; int64_t start; char *title, *desc; } ev_t;
+/* orig = the feed's title when a local edit replaced it (NULL otherwise) */
+typedef struct { int ch, id, dur, filler; int64_t start; char *title, *desc, *orig; } ev_t;
 
 typedef struct { uint8_t *d; int len; } sec_t;
 
@@ -81,7 +85,7 @@ static uint8_t cc[8192];
 static long time_shift;
 static volatile sig_atomic_t g_stop, g_reload;
 static const char *cfg_path;
-static time_t cfg_mtime, sched_mtime;
+static int64_t cfg_mtime, sched_mtime, over_mtime;
 static int64_t window_base;
 static unsigned long overruns, sent_pkts, sent_null;
 
@@ -217,6 +221,7 @@ static int cfg_load(const char *path, cfg_t *c)
             else if (!strcmp(k, "short_name")) STR(ch->short_name);
             else if (!strcmp(k, "epg_id")) STR(ch->epg_id);
             else if (!strcmp(k, "filler_title")) STR(ch->filler_title);
+            else if (!strcmp(k, "key")) STR(ch->key);
             else if (!strcmp(k, "major")) ch->major = n;
             else if (!strcmp(k, "minor")) ch->minor = n;
             else if (!strcmp(k, "program")) ch->program = n;
@@ -250,6 +255,8 @@ static int cfg_load(const char *path, cfg_t *c)
             else if (!strcmp(k, "schedule")) STR(c->schedule);
             else if (!strcmp(k, "state")) STR(c->state);
             else if (!strcmp(k, "status")) STR(c->status);
+            else if (!strcmp(k, "guide")) STR(c->guide);
+            else if (!strcmp(k, "overrides")) STR(c->overrides);
             else if (!strcmp(k, "ttl")) c->ttl = n;
             else if (!strcmp(k, "bitrate")) c->bitrate = n;
             else if (!strcmp(k, "max_bitrate")) c->max_bitrate = n;
@@ -303,7 +310,7 @@ static int cfg_load(const char *path, cfg_t *c)
 /* ---------- schedule ---------- */
 static void ev_free(void)
 {
-    for (int i = 0; i < nev; i++) { free(ev[i].title); free(ev[i].desc); }
+    for (int i = 0; i < nev; i++) { free(ev[i].title); free(ev[i].desc); free(ev[i].orig); }
     nev = 0;
 }
 
@@ -322,6 +329,8 @@ static ev_t *ev_new(int ch, int64_t st, int dur, const char *title, const char *
     e->id = (int)((st / 60) & 0x3FFF);           /* stable across restarts */
     e->title = strdup(title);
     e->desc = strdup(desc);
+    e->orig = NULL;
+    e->filler = 0;
     return e;
 }
 
@@ -342,13 +351,106 @@ static void fill_gaps(int64_t lo, int64_t hi)
             while (gap_end - t >= 60) {
                 int64_t end = t - t % 3600 + 3600;
                 if (end > gap_end) end = gap_end;
-                ev_new(c, t, (int)(end - t), title, "");
+                ev_new(c, t, (int)(end - t), title, "")->filler = 1;
                 t = end;
             }
             if (i < real && ev[i].start + ev[i].dur > t) t = ev[i].start + ev[i].dur;
         }
     }
     qsort(ev, nev, sizeof *ev, ev_cmp);
+}
+
+/* Local edits made on the box. TSV: channel key, start, title as the feed had it, new title, new description.
+ * An edit applies only while the programme at that time still has the title it was made
+ * against, so when the feed replaces the programme the edit drops away by itself. */
+static void apply_overrides(void)
+{
+    FILE *f = cfg.overrides[0] ? fopen(cfg.overrides, "r") : NULL;
+    if (!f) return;
+    char *line = NULL;
+    size_t cap = 0;
+    while (getline(&line, &cap, f) > 0) {
+        char *fld[5] = { 0 }, *p = line;
+        line[strcspn(line, "\r\n")] = 0;
+        for (int i = 0; i < 5 && p; i++) {
+            fld[i] = p;
+            p = i < 4 ? strchr(p, '\t') : NULL;
+            if (p) *p++ = 0;
+        }
+        if (!fld[3] || !fld[0][0] || fld[0][0] == '#') continue;
+        int64_t st = strtoll(fld[1], NULL, 10);
+        for (int i = 0; i < nev; i++) {
+            ev_t *e = &ev[i];
+            if (e->start != st || e->orig || strcmp(cfg.ch[e->ch].key, fld[0]) || strcmp(e->title, fld[2])) continue;
+            e->orig = e->title;
+            e->title = strdup(fld[3][0] ? fld[3] : fld[2]);
+            free(e->desc);
+            e->desc = strdup(fld[4] ? fld[4] : "");
+        }
+    }
+    free(line);
+    fclose(f);
+}
+
+static void json_raw(FILE *f, const char *s)
+{
+    fputc('"', f);
+    for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
+        if (*p == '"' || *p == '\\') { fputc('\\', f); fputc(*p, f); }
+        else if (*p < 0x20) fputc(' ', f);
+        else fputc(*p, f);
+    }
+    fputc('"', f);
+}
+
+/* text exactly as the TV gets it: cut to length and reduced to Latin-1 */
+static void json_sent(FILE *f, const char *s, int maxchars)
+{
+    uint8_t t[2048];
+    int n = to_latin1(s, t, maxchars > (int)sizeof t ? (int)sizeof t : maxchars);
+    fputc('"', f);
+    for (int i = 0; i < n; i++) {
+        if (t[i] == '"' || t[i] == '\\') { fputc('\\', f); fputc(t[i], f); }
+        else if (t[i] < 0x80) fputc(t[i], f);
+        else { fputc(0xC0 | (t[i] >> 6), f); fputc(0x80 | (t[i] & 0x3F), f); }
+    }
+    fputc('"', f);
+}
+
+/* The guide as it is being sent, for the GUI grid. */
+static void guide_write(void)
+{
+    if (!cfg.guide[0]) return;
+    char tmp[300];
+    snprintf(tmp, sizeof tmp, "%s.tmp", cfg.guide);
+    FILE *f = fopen(tmp, "w");
+    if (!f) return;
+    fprintf(f, "{\"window_start\":%lld,\"hours\":%d,\"generated\":%lld,\"descriptions\":%s,\"channels\":[",
+            (long long)window_base, cfg.eit_count * 3, (long long)now_utc(), cfg.ett_enable ? "true" : "false");
+    for (int c = 0; c < cfg.nch; c++) {
+        fprintf(f, "%s{\"key\":", c ? "," : "");
+        json_raw(f, cfg.ch[c].key);
+        fprintf(f, ",\"name\":");
+        json_raw(f, cfg.ch[c].name);
+        fprintf(f, ",\"major\":%d,\"minor\":%d,\"events\":[", cfg.ch[c].major, cfg.ch[c].minor);
+        int first = 1;
+        for (int i = 0; i < nev; i++) {
+            ev_t *e = &ev[i];
+            if (e->ch != c) continue;
+            fprintf(f, "%s{\"start\":%lld,\"dur\":%d,\"title\":", first ? "" : ",", (long long)e->start, e->dur);
+            first = 0;
+            json_sent(f, e->title, 120);
+            fprintf(f, ",\"desc\":");
+            json_sent(f, cfg.ett_enable ? e->desc : "", 1000);
+            fprintf(f, ",\"feed_title\":");
+            json_raw(f, e->orig ? e->orig : e->title);
+            fprintf(f, ",\"filler\":%s,\"edited\":%s}", e->filler ? "true" : "false", e->orig ? "true" : "false");
+        }
+        fprintf(f, "]}");
+    }
+    fprintf(f, "]}\n");
+    fclose(f);
+    rename(tmp, cfg.guide);
 }
 
 /* TSV: epg_id <tab> start_unix_utc <tab> duration_seconds <tab> title <tab> description */
@@ -388,6 +490,7 @@ static void sched_load(void)
     }
     nev = w;
     if (cfg.filler) fill_gaps(lo, hi);
+    apply_overrides();
 }
 
 /* ---------- sections ---------- */
@@ -706,6 +809,7 @@ static void rebuild(const char *why)
 {
     window_base = now_utc() - now_utc() % WINDOW;
     sched_load();
+    guide_write();
     int changed = 0;
     slot[S_MGT].pid = slot[S_VCT].pid = PSIP_PID;
     slot[S_MGT].interval = cfg.iv_mgt; slot[S_VCT].interval = cfg.iv_vct;
@@ -743,10 +847,11 @@ static void rebuild(const char *why)
     status_write();
 }
 
-static time_t mtime_of(const char *p)
+/* nanosecond stamp, so two saves within the same second are both noticed */
+static int64_t mtime_of(const char *p)
 {
     struct stat st;
-    return (*p && stat(p, &st) == 0) ? st.st_mtime : 0;
+    return (*p && stat(p, &st) == 0) ? (int64_t)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec : 0;
 }
 
 static void on_sig(int s) { if (s == SIGHUP) g_reload = 1; else g_stop = 1; }
@@ -915,7 +1020,8 @@ int main(int argc, char **argv)
 {
     int opt, probe_wait = 4;
     const char *probe_url = NULL, *probe_if = NULL;
-    while ((opt = getopt(argc, argv, "c:t:p:w:i:")) != -1) {
+    while ((opt = getopt(argc, argv, "c:t:p:w:i:V")) != -1) {
+        if (opt == 'V') { printf("psipgen %d\n", PSIPGEN_VERSION); return 0; }
         if (opt == 'c') cfg_path = optarg;
         else if (opt == 't') time_shift = atol(optarg);
         else if (opt == 'p') probe_url = optarg;
@@ -940,7 +1046,7 @@ int main(int argc, char **argv)
     state_load();
     if (out_open() < 0) return 1;
     signal(SIGHUP, on_sig); signal(SIGTERM, on_sig); signal(SIGINT, on_sig);
-    cfg_mtime = mtime_of(cfg_path); sched_mtime = mtime_of(cfg.schedule);
+    cfg_mtime = mtime_of(cfg_path); sched_mtime = mtime_of(cfg.schedule); over_mtime = mtime_of(cfg.overrides);
     logmsg("psipgen: %s, TSID 0x%04X, output %s, EIT PIDs 0x%04X-0x%04X, ETT PIDs 0x%04X-0x%04X",
            cfg.cable ? "cable VCT" : "terrestrial VCT", cfg.tsid, cfg.output,
            cfg.eit_pid_base, cfg.eit_pid_base + cfg.eit_count - 1,
@@ -958,7 +1064,7 @@ int main(int argc, char **argv)
 
         if (now >= check_due || g_reload) {
             check_due = now + 2000;
-            time_t cm = mtime_of(cfg_path), sm = mtime_of(cfg.schedule);
+            int64_t cm = mtime_of(cfg_path), sm = mtime_of(cfg.schedule), om = mtime_of(cfg.overrides);
             if (g_reload || cm != cfg_mtime) {
                 static cfg_t nc;
                 if (cfg_load(cfg_path, &nc) == 0) {
@@ -967,10 +1073,13 @@ int main(int argc, char **argv)
                     if (reopen) out_open();
                     rebuild("config changed");
                 } else logmsg("config reload failed; keeping the running configuration");
-                cfg_mtime = cm; sched_mtime = mtime_of(cfg.schedule); g_reload = 0;
+                cfg_mtime = cm; sched_mtime = mtime_of(cfg.schedule); over_mtime = mtime_of(cfg.overrides); g_reload = 0;
             } else if (sm != sched_mtime) {
                 sched_mtime = sm;
                 rebuild("schedule changed");
+            } else if (om != over_mtime) {
+                over_mtime = om;
+                rebuild("local edit");
             } else if (now_utc() - now_utc() % WINDOW != window_base) {
                 rebuild("3-hour window rolled");
             }

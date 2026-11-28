@@ -11,8 +11,10 @@ import glob
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
+import time
 import urllib.error
 import urllib.request
 
@@ -32,6 +34,29 @@ INSTALL_CMD = ('curl -sSL "https://raw.githubusercontent.com/caritechsolutions/r
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 UDP_RE = re.compile(r"^udp://@?(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$")
 IP_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
+KEY_RE = re.compile(r"^[a-z0-9]{6,16}$")
+GUIDE_VERSION = 2       # psipgen version that understands guide / overrides / key in its config
+_version_cache = {}
+
+
+def _generator_version():
+    """0 = not installed, 1 = first release (no -V), 2+ = what `psipgen -V` reports."""
+    if not _installed():
+        return 0
+    try:
+        stamp = os.stat(PSIPGEN).st_mtime_ns
+    except OSError:
+        return 0
+    if _version_cache.get("stamp") == stamp:          # asked on every status poll, so ask the binary once
+        return _version_cache["version"]
+    try:
+        r = subprocess.run([PSIPGEN, "-V"], capture_output=True, text=True, timeout=5)
+        m = re.match(r"psipgen (\d+)", r.stdout or "")
+        version = int(m.group(1)) if m else 1
+    except (OSError, subprocess.TimeoutExpired):
+        version = 1
+    _version_cache.update(stamp=stamp, version=version)
+    return version
 
 
 def _installed():
@@ -97,7 +122,7 @@ def _validate(name, body):
         raise HTTPException(status_code=400, detail="Add at least one channel")
     if len(chans) > 64:
         raise HTTPException(status_code=400, detail="64 channels maximum per RF")
-    seen_num, seen_prog = set(), set()
+    seen_num, seen_prog, seen_key = set(), set(), set()
     for i, c in enumerate(chans):
         label = _clean(c.get("name"), 100) or "channel %d" % (i + 1)
         ch = {
@@ -109,8 +134,13 @@ def _validate(name, body):
             "pcr_pid": _int(c.get("pcr_pid") or 0, 0, 8190, f"{label}: PCR PID"),
             "epg_id": _clean(c.get("epg_id"), 32),
             "source": _clean(c.get("source"), 64),
+            "key": str(c.get("key") or ""),
             "es": [],
         }
+        # the key ties local guide edits to this channel; it survives renames and renumbering
+        if not KEY_RE.match(ch["key"]) or ch["key"] in seen_key:
+            ch["key"] = secrets.token_hex(4)
+        seen_key.add(ch["key"])
         if not ch["name"]:
             raise HTTPException(status_code=400, detail=f"Channel {i + 1} needs a name")
         if ch["epg_id"] and not ch["epg_id"].isdigit():
@@ -147,6 +177,14 @@ def _conf_text(mux):
         "schedule = %s" % os.path.join(STATE_DIR, n + ".tsv"),
         "state = %s" % os.path.join(STATE_DIR, n + ".state"),
         "status = %s" % os.path.join(RUN_DIR, n + ".json"),
+    ]
+    guide_ok = _generator_version() >= GUIDE_VERSION      # an older binary would reject these keys
+    if guide_ok:
+        out += [
+            "guide = %s" % _guide_path(n),
+            "overrides = %s" % _overrides_path(n),
+        ]
+    out += [
         "eit_count = %d" % (mux["guide_hours"] // 3),
         "ett = %d" % (1 if mux["descriptions"] else 0),
         "filler = %d" % (1 if mux["filler"] else 0),
@@ -154,6 +192,8 @@ def _conf_text(mux):
     ]
     for c in mux["channels"]:
         out += ["", "[channel]", "name = %s" % c["name"]]
+        if guide_ok and c.get("key"):
+            out.append("key = %s" % c["key"])
         if c["short_name"]:
             out.append("short_name = %s" % c["short_name"])
         out += ["major = %d" % c["major"], "minor = %d" % c["minor"], "program = %d" % c["program"]]
@@ -164,6 +204,37 @@ def _conf_text(mux):
         if c["epg_id"]:
             out.append("epg_id = %s" % c["epg_id"])
     return "\n".join(out) + "\n"
+
+
+def _guide_path(name):
+    return os.path.join(RUN_DIR, name + ".guide.json")
+
+
+def _overrides_path(name):
+    return os.path.join(STATE_DIR, name + ".overrides.tsv")
+
+
+def _upgrade(name, mux):
+    """RFs saved before the guide grid existed get channel keys and the new config lines."""
+    if _generator_version() < GUIDE_VERSION:
+        return mux
+    changed = False
+    seen = set()
+    for c in mux.get("channels", []):
+        if not KEY_RE.match(str(c.get("key") or "")) or c["key"] in seen:
+            c["key"] = secrets.token_hex(4)
+            changed = True
+        seen.add(c["key"])
+    json_path, conf_path = _paths(name)
+    try:
+        with open(conf_path, encoding="utf-8") as f:
+            has_guide = "\nguide = " in f.read()
+    except OSError:
+        has_guide = False
+    if changed or not has_guide:
+        _write(json_path, json.dumps(mux, indent=2) + "\n")
+        _write(conf_path, _conf_text(mux))
+    return mux
 
 
 def _write(path, text, mode=0o644):
@@ -250,6 +321,7 @@ def psip_status():
         mux = _load(name)
         if not mux or not NAME_RE.match(name):
             continue
+        mux = _upgrade(name, mux)
         live = None
         try:
             with open(os.path.join(RUN_DIR, name + ".json"), encoding="utf-8") as f:
@@ -263,8 +335,10 @@ def psip_status():
             "state": state, "live": live if state == "running" else None, "pids": _pids(mux),
         })
     settings = _read_ini()
+    version = _generator_version()
     return {
-        "installed": _installed(),
+        "installed": version > 0,
+        "guide_grid": version >= GUIDE_VERSION,
         "install_command": INSTALL_CMD,
         "muxes": muxes,
         "guide_source": {"url": settings.get("url", ""), "key_set": _key_set(settings)},
@@ -302,7 +376,7 @@ def psip_delete_mux(name: str):
     if not _load(name):
         raise HTTPException(status_code=404, detail="No such RF")
     _systemctl("disable", "--now", "psipgen@%s.service" % name)
-    for path in list(_paths(name)) + [os.path.join(STATE_DIR, name + ext) for ext in (".tsv", ".state")]:
+    for path in list(_paths(name)) + [os.path.join(STATE_DIR, name + ext) for ext in (".tsv", ".state", ".overrides.tsv")]:
         try:
             os.remove(path)
         except OSError:
@@ -332,6 +406,87 @@ def psip_stop(name: str):
     if code != 0:
         raise HTTPException(status_code=500, detail="Could not stop: " + out[-300:])
     return {"status": "stopped"}
+
+
+def _read_guide(name):
+    _check_name(name)
+    if not _load(name):
+        raise HTTPException(status_code=404, detail="No such RF")
+    if _generator_version() < GUIDE_VERSION:
+        raise HTTPException(status_code=409, detail="The generator on this box is too old for the guide grid. Run the PSIP install command again.")
+    if _service_state(name) != "running":
+        raise HTTPException(status_code=409, detail="Start this RF to see the guide it sends")
+    try:
+        with open(_guide_path(name), encoding="utf-8", errors="replace") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        raise HTTPException(status_code=409, detail="The guide is not ready yet. Try again in a few seconds.")
+
+
+def _read_overrides(name):
+    rows = []
+    try:
+        with open(_overrides_path(name), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                p = line.rstrip("\n").split("\t")
+                if len(p) >= 5 and p[1].lstrip("-").isdigit():
+                    rows.append(p[:5])
+    except OSError:
+        pass
+    return rows
+
+
+def _write_overrides(name, rows):
+    cutoff = int(time.time()) - 2 * 86400            # edits to programmes long past are dropped
+    rows = [r for r in rows if int(r[1]) >= cutoff]
+    os.makedirs(STATE_DIR, exist_ok=True)
+    _write(_overrides_path(name), "".join("\t".join(r) + "\n" for r in rows))
+
+
+def _line(text, limit):
+    return re.sub(r"\s+", " ", str(text or "")).strip()[:limit]
+
+
+@router.get("/muxes/{name}/guide")
+def psip_guide(name: str):
+    """The guide exactly as this RF is sending it (written by psipgen on every rebuild)."""
+    return _read_guide(name)
+
+
+@router.put("/muxes/{name}/guide/edit")
+def psip_guide_edit(name: str, body: dict = Body(...)):
+    """Replace one programme's title and description on this box only."""
+    guide = _read_guide(name)
+    key = str(body.get("key", ""))
+    start = _int(body.get("start"), 0, 2 ** 40, "Start time")
+    title = _line(body.get("title"), 120)
+    desc = _line(body.get("description"), 1000)
+    if not title:
+        raise HTTPException(status_code=400, detail="The title cannot be empty")
+    event = None
+    for ch in guide.get("channels", []):
+        if ch.get("key") == key:
+            event = next((e for e in ch.get("events", []) if int(e.get("start", -1)) == start), None)
+    if not KEY_RE.match(key) or event is None:
+        raise HTTPException(status_code=404, detail="That programme is no longer in the guide. Reload and try again.")
+    rows = [r for r in _read_overrides(name) if not (r[0] == key and int(r[1]) == start)]
+    rows.append([key, str(start), str(event.get("feed_title", "")), title, desc])
+    _write_overrides(name, rows)
+    return {"status": "saved"}
+
+
+@router.post("/muxes/{name}/guide/revert")
+def psip_guide_revert(name: str, body: dict = Body(...)):
+    """Drop a local edit so the programme shows what the feed says again."""
+    _check_name(name)
+    key = str(body.get("key", ""))
+    start = _int(body.get("start"), 0, 2 ** 40, "Start time")
+    rows = _read_overrides(name)
+    kept = [r for r in rows if not (r[0] == key and int(r[1]) == start)]
+    if len(kept) == len(rows):
+        raise HTTPException(status_code=404, detail="There is no edit on that programme")
+    _write_overrides(name, kept)
+    return {"status": "reverted"}
 
 
 @router.post("/probe")

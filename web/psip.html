@@ -369,6 +369,25 @@
         .empty { color: var(--text-muted); padding: 12px 0; }
         .check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
         .check input { width: auto; }
+        /* guide grid */
+        .gd-wrap { overflow-x: auto; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-primary); }
+        .gd-inner { position: relative; }
+        .gd-row { position: relative; height: 58px; border-bottom: 1px solid var(--border-color); }
+        .gd-row.gd-head { height: 30px; }
+        .gd-label { position: sticky; left: 0; z-index: 3; width: 150px; height: 100%; background: var(--bg-tertiary); border-right: 1px solid var(--border-color); padding: 8px 10px; font-size: 13px; font-weight: 600; overflow: hidden; }
+        .gd-label small { display: block; font-weight: 400; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .gd-tick { position: absolute; top: 0; height: 30px; border-left: 1px solid var(--border-color); padding: 7px 6px; font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
+        .gd-ev { position: absolute; top: 4px; height: 50px; background: #16324f; border: 1px solid #24507c; border-radius: 6px; padding: 5px 7px; overflow: hidden; cursor: pointer; font-size: 12px; line-height: 1.3; }
+        .gd-ev:hover { border-color: var(--accent-blue); }
+        .gd-ev b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+        .gd-ev span { display: block; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+        .gd-ev.filler { background: var(--bg-tertiary); border-color: var(--border-highlight); color: var(--text-secondary); }
+        .gd-ev.edited { border: 2px solid var(--accent-yellow); }
+        .gd-ev.sel { outline: 2px solid var(--accent-blue); }
+        .gd-now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent-red); z-index: 2; pointer-events: none; }
+        .gd-legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin: 10px 0; align-items: center; }
+        .gd-key { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 5px; }
+        #gdEdit { margin-top: 16px; padding: 16px; background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 10px; display: none; }
         @media (max-width: 900px) { .grid3 { grid-template-columns: 1fr; } .mux { flex-direction: column; } }
     </style>
 </head>
@@ -431,6 +450,44 @@
                 <button class="btn btn-primary btn-sm" onclick="newMux()">Add RF channel</button>
             </div>
             <div class="panel-body" id="muxList"><div class="empty">Loading...</div></div>
+        </div>
+
+        <div class="panel" id="guidePanel" style="display:none">
+            <div class="panel-header">
+                <h2 id="gdTitle">Guide</h2>
+                <div style="display:flex;gap:8px">
+                    <button class="btn btn-secondary btn-sm" onclick="loadGuide(true)">Refresh</button>
+                    <button class="btn btn-secondary btn-sm" onclick="closeGuide()">Close</button>
+                </div>
+            </div>
+            <div class="panel-body">
+                <div class="gd-legend">
+                    <span>This is what the TVs are being sent. Times are in this computer's time zone. Click a programme to edit it.</span>
+                    <span><span class="gd-key" style="background:#16324f;border:1px solid #24507c"></span>From the feed</span>
+                    <span><span class="gd-key" style="background:var(--bg-tertiary);border:1px solid var(--border-highlight)"></span>Dummy fill</span>
+                    <span><span class="gd-key" style="border:2px solid var(--accent-yellow)"></span>Edited on this box</span>
+                </div>
+                <div class="gd-wrap" id="gdWrap"><div class="gd-inner" id="gdInner"></div></div>
+                <div id="gdEdit">
+                    <div style="font-weight:600;margin-bottom:4px" id="gdEditWhere"></div>
+                    <div class="form-hint" id="gdEditFeed" style="margin-bottom:12px"></div>
+                    <div class="form-group">
+                        <label for="gdEditTitle">Title</label>
+                        <input type="text" id="gdEditTitle" maxlength="120">
+                    </div>
+                    <div class="form-group">
+                        <label for="gdEditDesc">Description</label>
+                        <textarea id="gdEditDesc" maxlength="1000" rows="3"></textarea>
+                        <div class="form-hint" id="gdEditHint"></div>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                        <button class="btn btn-primary btn-sm" id="gdSaveBtn" onclick="saveGuideEdit()">Save edit</button>
+                        <button class="btn btn-warning btn-sm" id="gdRevertBtn" onclick="revertGuideEdit()">Back to the feed's text</button>
+                        <button class="btn btn-secondary btn-sm" onclick="closeGuideEdit()">Cancel</button>
+                        <span class="form-hint">Applies to this box only and reaches the TVs within a few seconds. If the feed later replaces this programme, the edit is dropped.</span>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <div class="panel" id="editor" style="display:none">
@@ -615,6 +672,7 @@
                         ${m.state === 'running'
                             ? `<button class="btn btn-warning btn-sm" data-act="stop" data-name="${esc(m.name)}">Stop</button>`
                             : `<button class="btn btn-success btn-sm" data-act="start" data-name="${esc(m.name)}">Start</button>`}
+                        <button class="btn btn-secondary btn-sm" data-act="guide" data-name="${esc(m.name)}">Guide</button>
                         <button class="btn btn-secondary btn-sm" data-act="edit" data-name="${esc(m.name)}">Edit</button>
                         <button class="btn btn-danger btn-sm" data-act="delete" data-name="${esc(m.name)}">Delete</button>
                     </div>
@@ -627,6 +685,7 @@
             if (!b) return;
             const name = b.dataset.name, act = b.dataset.act;
             if (act === 'edit') { editMux(name); return; }
+            if (act === 'guide') { openGuide(name); return; }
             if (act === 'delete' && !confirm(`Delete RF "${name}"? Its guide stops and its settings are removed.`)) return;
             b.disabled = true;
             try {
@@ -634,6 +693,7 @@
                 else await api('/psip/muxes/' + encodeURIComponent(name) + '/' + act, 'POST');
                 showAlert(act === 'start' ? `"${name}" started.` : act === 'stop' ? `"${name}" stopped.` : `"${name}" deleted.`, 'success');
                 if (act === 'delete' && document.getElementById('edName').value === name) closeEditor();
+                if (act !== 'start' && guideName === name) closeGuide();
             } catch (e) { showAlert(e.message); }
             await loadStatus(false);
         });
@@ -902,7 +962,7 @@
             try {
                 channels = rows.map(r => ({
                     name: r.name, short_name: r.short_name, major: r.major, minor: r.minor, program: r.program,
-                    pcr_pid: r.pcr_pid === '' ? 0 : r.pcr_pid, es: textToEs(r.esText), epg_id: r.epg_id, source: r.source,
+                    pcr_pid: r.pcr_pid === '' ? 0 : r.pcr_pid, es: textToEs(r.esText), epg_id: r.epg_id, source: r.source, key: r.key || '',
                 }));
             } catch (e) { showAlert(e.message); return; }
             const body = {
@@ -926,6 +986,139 @@
                 await loadStatus(false);
             } catch (e) { showAlert(e.message); }
             btn.disabled = false;
+        }
+
+        // ---------------- guide grid ----------------
+        const PX_PER_MIN = 5, LABEL_W = 150;
+        let guideName = null, guideData = null, guideSel = null, guideTimer = null;
+
+        function hhmm(ts) { return new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+        function dayLabel(ts) { return new Date(ts * 1000).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }); }
+
+        async function openGuide(name) {
+            if (statusData && !statusData.guide_grid) {
+                showAlert('The generator on this box is too old for the guide grid. Run the PSIP install command again, then reload this page.');
+                return;
+            }
+            guideName = name; guideData = null; guideSel = null;
+            document.getElementById('gdTitle').textContent = 'Guide: ' + name;
+            document.getElementById('gdInner').innerHTML = '<div class="empty" style="padding:16px">Loading...</div>';
+            document.getElementById('gdEdit').style.display = 'none';
+            document.getElementById('guidePanel').style.display = 'block';
+            document.getElementById('guidePanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            await loadGuide(true);
+            clearInterval(guideTimer);
+            guideTimer = setInterval(() => { if (guideName && !guideSel) loadGuide(false); }, 30000);
+        }
+
+        function closeGuide() {
+            clearInterval(guideTimer);
+            guideName = null; guideData = null; guideSel = null;
+            document.getElementById('guidePanel').style.display = 'none';
+        }
+
+        async function loadGuide(scrollToNow) {
+            if (!guideName) return;
+            try {
+                guideData = await api('/psip/muxes/' + encodeURIComponent(guideName) + '/guide');
+            } catch (e) {
+                document.getElementById('gdInner').innerHTML = '<div class="empty" style="padding:16px">' + esc(e.message) + '</div>';
+                return;
+            }
+            renderGuide(scrollToNow);
+        }
+
+        function renderGuide(scrollToNow) {
+            const g = guideData, w0 = g.window_start, w1 = w0 + g.hours * 3600;
+            const width = g.hours * 60 * PX_PER_MIN;
+            const x = ts => LABEL_W + (ts - w0) / 60 * PX_PER_MIN;
+            let html = '<div class="gd-row gd-head"><div class="gd-label"></div>';
+            for (let t = w0; t < w1; t += 1800) {
+                const d = new Date(t * 1000);
+                const newDay = t === w0 || (d.getHours() === 0 && d.getMinutes() === 0);
+                html += `<div class="gd-tick" style="left:${x(t)}px">${newDay ? esc(dayLabel(t)) + ' ' : ''}${esc(hhmm(t))}</div>`;
+            }
+            html += '</div>';
+            g.channels.forEach(c => {
+                html += `<div class="gd-row"><div class="gd-label">${c.major}.${c.minor}<small>${esc(c.name)}</small></div>`;
+                c.events.forEach(e => {
+                    const a = Math.max(e.start, w0), b = Math.min(e.start + e.dur, w1);
+                    if (b <= a) return;
+                    const sel = guideSel && guideSel.key === c.key && guideSel.start === e.start;
+                    html += `<div class="gd-ev${e.filler ? ' filler' : ''}${e.edited ? ' edited' : ''}${sel ? ' sel' : ''}" data-key="${esc(c.key)}" data-start="${e.start}"
+                        style="left:${x(a) + 1}px;width:${Math.max((b - a) / 60 * PX_PER_MIN - 3, 4)}px"
+                        title="${esc(hhmm(e.start) + ' - ' + hhmm(e.start + e.dur) + '  ' + e.title + (e.desc ? '\n' + e.desc : ''))}"><b>${esc(e.title)}</b><span>${esc(e.desc)}</span></div>`;
+                });
+                html += '</div>';
+            });
+            const now = Date.now() / 1000;
+            if (now >= w0 && now < w1) html += `<div class="gd-now" style="left:${x(now)}px"></div>`;
+            const inner = document.getElementById('gdInner');
+            inner.style.width = (LABEL_W + width) + 'px';
+            inner.innerHTML = html;
+            if (scrollToNow) document.getElementById('gdWrap').scrollLeft = Math.max(0, x(now) - LABEL_W - 120);
+        }
+
+        function findGuideEvent(key, start) {
+            if (!guideData) return null;
+            const ch = guideData.channels.find(c => c.key === key);
+            const ev = ch ? ch.events.find(e => e.start === start) : null;
+            return ev ? { ch: ch, ev: ev } : null;
+        }
+
+        document.getElementById('gdInner').addEventListener('click', ev => {
+            const el = ev.target.closest('.gd-ev');
+            if (!el) return;
+            const hit = findGuideEvent(el.dataset.key, Number(el.dataset.start));
+            if (!hit) return;
+            if (!hit.ch.key) { showAlert('Save this RF once (Edit, then Save) before editing its guide.'); return; }
+            guideSel = { key: hit.ch.key, start: hit.ev.start };
+            document.getElementById('gdEditWhere').textContent = `${hit.ch.major}.${hit.ch.minor} ${hit.ch.name}  ·  ${dayLabel(hit.ev.start)} ${hhmm(hit.ev.start)} - ${hhmm(hit.ev.start + hit.ev.dur)}`;
+            document.getElementById('gdEditFeed').textContent = hit.ev.edited ? 'Edited on this box. The feed says: ' + hit.ev.feed_title
+                : (hit.ev.filler ? 'Dummy fill: the feed has no programme here.' : 'From the feed.');
+            document.getElementById('gdEditTitle').value = hit.ev.title;
+            document.getElementById('gdEditDesc').value = hit.ev.desc;
+            document.getElementById('gdEditDesc').disabled = !guideData.descriptions;
+            document.getElementById('gdEditHint').textContent = guideData.descriptions ? '' : 'Descriptions are switched off for this RF.';
+            document.getElementById('gdRevertBtn').style.display = hit.ev.edited ? '' : 'none';
+            document.getElementById('gdEdit').style.display = 'block';
+            renderGuide(false);
+        });
+
+        function closeGuideEdit() {
+            guideSel = null;
+            document.getElementById('gdEdit').style.display = 'none';
+            if (guideData) renderGuide(false);
+        }
+
+        async function afterGuideChange(message) {
+            showAlert(message, 'success');
+            closeGuideEdit();
+            // the generator picks the change up within about two seconds
+            await new Promise(r => setTimeout(r, 2600));
+            await loadGuide(false);
+        }
+
+        async function saveGuideEdit() {
+            if (!guideSel) return;
+            const btn = document.getElementById('gdSaveBtn');
+            btn.disabled = true;
+            try {
+                await api('/psip/muxes/' + encodeURIComponent(guideName) + '/guide/edit', 'PUT', {
+                    key: guideSel.key, start: guideSel.start,
+                    title: document.getElementById('gdEditTitle').value, description: document.getElementById('gdEditDesc').value,
+                });
+                await afterGuideChange('Programme updated.');
+            } catch (e) { showAlert(e.message); }
+            btn.disabled = false;
+        }
+
+        async function revertGuideEdit() {
+            if (!guideSel) return;
+            try {
+                await api('/psip/muxes/' + encodeURIComponent(guideName) + '/guide/revert', 'POST', { key: guideSel.key, start: guideSel.start });
+                await afterGuideChange('Back to the feed\'s text.');
+            } catch (e) { showAlert(e.message); }
         }
 
         (async function init() {
