@@ -66,6 +66,11 @@ it to `/run/psipgen/<name>.guide.json` on every rebuild). Clicking a programme l
 title and description for this box only. Edits are kept in `/var/lib/psipgen/<name>.overrides.tsv`,
 reach the TVs within a few seconds, and drop away if the feed later replaces that programme.
 
+**Open guide for signage:** `http://<box>/guide.html` needs no login and shows only the guide: every
+running RF, the next 2 hours, paging every 10 seconds when the channels do not fit one screen. Options
+go in the address: `tz=America/Barbados`, `title=...`, `hours=1..4`, `seconds=...`, `rows=...`,
+`rf=<name>`, `clock=24`. Its data comes from the one open API route, `/public/guide`.
+
 `psipgen -p udp://address:port` is the probe the page uses; it prints the stream's programs and PIDs as JSON.
 
 ## Not included yet

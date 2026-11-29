@@ -450,6 +450,10 @@
                 <button class="btn btn-primary btn-sm" onclick="newMux()">Add RF channel</button>
             </div>
             <div class="panel-body" id="muxList"><div class="empty">Loading...</div></div>
+            <div class="panel-body" style="border-top:1px solid var(--border-color);padding-top:16px;padding-bottom:16px">
+                <div class="form-hint" style="margin:0 0 6px">Open guide for signage screens (no login, guide only, every running RF, pages change every 10 seconds):</div>
+                <a id="signageLink" class="mono" target="_blank" rel="noopener" style="color:var(--accent-blue)"></a>
+            </div>
         </div>
 
         <div class="panel" id="guidePanel" style="display:none">
@@ -641,6 +645,12 @@
             document.getElementById('installCmd').textContent = statusData.install_command;
             const src = statusData.guide_source;
             if (first) {
+                // the time zone goes in the link because a signage player's own clock is often UTC
+                let zone = '';
+                try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+                const link = `${window.location.protocol}//${window.location.host}/guide.html` + (zone ? '?tz=' + encodeURIComponent(zone) : '');
+                document.getElementById('signageLink').textContent = link;
+                document.getElementById('signageLink').href = link;
                 document.getElementById('srcUrl').value = src.url || '';
                 fillAddSource();
             }

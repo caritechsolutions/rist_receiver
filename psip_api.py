@@ -21,6 +21,7 @@ import urllib.request
 from fastapi import APIRouter, Body, HTTPException
 
 router = APIRouter(prefix="/psip")
+public_router = APIRouter(prefix="/public")     # no login: only what a lobby screen may show
 
 CONF_DIR = os.environ.get("PSIP_CONF_DIR", "/etc/psipgen")
 STATE_DIR = os.environ.get("PSIP_STATE_DIR", "/var/lib/psipgen")
@@ -568,3 +569,42 @@ def psip_fetch_now():
     except (OSError, subprocess.TimeoutExpired) as e:
         raise HTTPException(status_code=500, detail="Fetch did not finish: %s" % e)
     return {"ok": r.returncode == 0, "log": (r.stderr or r.stdout).strip()[-2000:]}
+
+
+_public_cache = {}
+
+
+@public_router.get("/guide")
+def public_guide(rf: str = "", hours: int = 2):
+    """Open, read-only TV guide for signage screens: channel numbers, names and programmes only.
+
+    Covers every running RF (or just ?rf=name), from half an hour back to a few hours ahead.
+    """
+    hours = max(1, min(int(hours), 6))
+    rf = rf if NAME_RE.match(rf or "") else ""
+    now = int(time.time())
+    cached = _public_cache.get((rf, hours))
+    if cached and now - cached[0] < 10:              # an open route must stay cheap however often it is polled
+        return cached[1]
+    lo, hi = now - 1800, now + hours * 3600 + 1800
+    channels = []
+    if _generator_version() >= GUIDE_VERSION:
+        for path in sorted(glob.glob(os.path.join(CONF_DIR, "*.json"))):
+            name = os.path.basename(path)[:-5]
+            if not NAME_RE.match(name) or (rf and name != rf) or _service_state(name) != "running":
+                continue
+            try:
+                with open(_guide_path(name), encoding="utf-8", errors="replace") as f:
+                    guide = json.load(f)
+            except (OSError, ValueError):
+                continue
+            for ch in guide.get("channels", []):
+                events = [{"start": int(e["start"]), "dur": int(e["dur"]), "title": str(e.get("title", "")),
+                           "desc": str(e.get("desc", ""))}
+                          for e in ch.get("events", []) if int(e["start"]) < hi and int(e["start"]) + int(e["dur"]) > lo]
+                channels.append({"major": int(ch.get("major", 0)), "minor": int(ch.get("minor", 0)),
+                                 "name": str(ch.get("name", "")), "events": events})
+    channels.sort(key=lambda c: (c["major"], c["minor"]))
+    result = {"now": now, "channels": channels}
+    _public_cache[(rf, hours)] = (now, result)
+    return result

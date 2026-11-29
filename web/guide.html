@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TV Guide</title>
+    <!--
+        Open TV guide for signage screens. No login, no outside files.
+
+        Options in the address (all optional):
+          ?tz=America/Barbados   time zone to show (default: the screen's own)
+          &title=Hotel TV Guide  heading text
+          &hours=2               how far ahead the grid looks (1 to 4)
+          &seconds=10            how long each page stays up
+          &rows=10               channels per page (default: as many as fit)
+          &rf=rf1                only this RF (default: every running RF)
+          &clock=24              24-hour times (default: 12-hour)
+    -->
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { width: 100%; height: 100%; overflow: hidden; }
+        body {
+            background: #0a0a0f; color: #f0f0f0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            display: flex; flex-direction: column; padding: 2.2vh 2vw 1.6vh;
+        }
+        header { display: flex; justify-content: space-between; align-items: baseline; height: 7vh; flex: none; }
+        header h1 { font-size: 4.4vh; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #clock { font-size: 3.4vh; color: #a0a0a0; white-space: nowrap; padding-left: 2vw; }
+        #clock b { color: #f0f0f0; font-weight: 600; }
+        #grid { flex: 1; position: relative; min-height: 0; }
+        .ruler, .row { position: absolute; left: 0; right: 0; }
+        .ruler { top: 0; border-bottom: 2px solid #2a2a3a; }
+        .tick { position: absolute; top: 0; bottom: 0; border-left: 2px solid #2a2a3a; padding-left: 0.6vw; color: #a0a0a0; font-weight: 600; display: flex; align-items: center; }
+        .row { border-bottom: 1px solid #1f1f2b; }
+        .label { position: absolute; left: 0; top: 0; bottom: 0; display: flex; align-items: center; gap: 1vw; padding: 0 0.8vw; background: #12121a; overflow: hidden; }
+        .label .num { font-weight: 700; color: #3b82f6; flex: none; }
+        .label .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+        .ev { position: absolute; background: #16324f; border: 1px solid #24507c; border-radius: 0.6vh; overflow: hidden; display: flex; flex-direction: column; justify-content: center; padding: 0 0.7vw; }
+        .ev.now { background: #1d4673; border-color: #3b82f6; }
+        .ev b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+        .ev span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #9fb4cc; }
+        .nowline { position: absolute; width: 3px; background: #ef4444; z-index: 2; }
+        footer { height: 4vh; flex: none; display: flex; justify-content: center; align-items: center; gap: 1vh; color: #707070; font-size: 2.2vh; }
+        .dot { width: 1.3vh; height: 1.3vh; border-radius: 50%; background: #2a2a3a; }
+        .dot.on { background: #3b82f6; }
+        #msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 3.6vh; color: #707070; text-align: center; }
+    </style>
+</head>
+<body>
+    <header><h1 id="title">TV Guide</h1><div id="clock"></div></header>
+    <div id="grid"><div id="msg">Loading the guide...</div></div>
+    <footer id="pager"></footer>
+
+    <script>
+        const API_BASE = `${window.location.protocol}//${window.location.hostname}:5000`;
+        const q = new URLSearchParams(window.location.search);
+        const num = (name, def, lo, hi) => { const n = parseInt(q.get(name), 10); return isNaN(n) ? def : Math.min(hi, Math.max(lo, n)); };
+        const HOURS = num('hours', 2, 1, 4);
+        const SECONDS = num('seconds', 10, 3, 600);
+        const ROWS = num('rows', 0, 0, 40);
+        const H12 = q.get('clock') !== '24';
+        let TZ = q.get('tz') || undefined;
+        try { new Intl.DateTimeFormat([], { timeZone: TZ }); } catch (e) { TZ = undefined; }      // unknown zone: use the screen's
+
+        let channels = [], page = 0, lastGood = 0;
+
+        if (q.get('title')) document.getElementById('title').textContent = q.get('title');
+
+        function esc(s) {
+            return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+        }
+        function hhmm(ts) { return new Date(ts * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: H12, timeZone: TZ }); }
+
+        function tickClock() {
+            const d = new Date();
+            const day = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', timeZone: TZ });
+            document.getElementById('clock').innerHTML = esc(day) + ' &nbsp; <b>' + esc(hhmm(d.getTime() / 1000)) + '</b>';
+        }
+
+        async function load() {
+            try {
+                const r = await fetch(`${API_BASE}/public/guide?hours=${HOURS}` + (q.get('rf') ? '&rf=' + encodeURIComponent(q.get('rf')) : ''), { cache: 'no-store' });
+                if (!r.ok) throw new Error('status ' + r.status);
+                const data = await r.json();
+                channels = Array.isArray(data.channels) ? data.channels : [];
+                lastGood = Date.now();
+            } catch (e) {
+                // keep showing what we have; only blank it once it is too old to trust
+                if (Date.now() - lastGood > 15 * 60 * 1000) channels = [];
+            }
+            render();
+        }
+
+        function render() {
+            const grid = document.getElementById('grid');
+            const W = grid.clientWidth || window.innerWidth, H = grid.clientHeight || window.innerHeight * 0.85;
+            const pager = document.getElementById('pager');
+            if (!channels.length) {
+                grid.innerHTML = '<div id="msg">The TV guide is not available right now.</div>';
+                pager.innerHTML = '';
+                return;
+            }
+            const now = Date.now() / 1000;
+            const w0 = Math.floor(now / 1800) * 1800, w1 = w0 + HOURS * 3600;
+            const rulerH = Math.round(H * 0.07);
+            const perPage = ROWS > 0 ? ROWS : Math.max(1, Math.floor((H - rulerH) / Math.max(46, window.innerHeight * 0.078)));
+            const pages = Math.ceil(channels.length / perPage);
+            if (page >= pages) page = 0;
+            const rowH = (H - rulerH) / perPage;
+            const labelW = Math.round(W * 0.2), span = W - labelW;
+            const x = ts => labelW + (Math.min(Math.max(ts, w0), w1) - w0) / (w1 - w0) * span;
+            const fs = Math.max(11, Math.min(rowH * 0.34, window.innerHeight * 0.03));
+
+            let html = `<div class="ruler" style="height:${rulerH}px;font-size:${fs * 0.9}px">`;
+            for (let t = w0; t < w1; t += 1800) html += `<div class="tick" style="left:${x(t)}px">${esc(hhmm(t))}</div>`;
+            html += '</div>';
+            channels.slice(page * perPage, (page + 1) * perPage).forEach((c, i) => {
+                const top = rulerH + i * rowH;
+                html += `<div class="row" style="top:${top}px;height:${rowH}px;font-size:${fs}px">
+                    <div class="label" style="width:${labelW - 4}px"><span class="num">${c.major}.${c.minor}</span><span class="nm">${esc(c.name)}</span></div>`;
+                (c.events || []).forEach(e => {
+                    const a = e.start, b = e.start + e.dur;
+                    if (b <= w0 || a >= w1) return;
+                    const left = x(a) + 2, width = x(b) - x(a) - 4;
+                    if (width < 6) return;
+                    const live = a <= now && now < b;
+                    const sub = a < w0 ? 'since ' + hhmm(a) : hhmm(a);
+                    html += `<div class="ev${live ? ' now' : ''}" style="left:${left}px;width:${width}px;top:${rowH * 0.08}px;height:${rowH * 0.84}px">
+                        <b>${esc(e.title)}</b>${rowH >= 44 ? `<span style="font-size:${fs * 0.72}px">${esc(sub)}</span>` : ''}</div>`;
+                });
+                html += '</div>';
+            });
+            html += `<div class="nowline" style="left:${x(now)}px;top:${rulerH}px;height:${rowH * Math.min(perPage, channels.length - page * perPage)}px"></div>`;
+            grid.innerHTML = html;
+
+            pager.innerHTML = pages > 1
+                ? Array.from({ length: pages }, (_, i) => `<span class="dot${i === page ? ' on' : ''}"></span>`).join('') + `<span style="margin-left:1vw">Page ${page + 1} of ${pages}</span>`
+                : '';
+            pager.dataset.pages = pages;
+            pager.dataset.perPage = perPage;
+        }
+
+        function nextPage() {
+            const pages = Number(document.getElementById('pager').dataset.pages || 1);
+            page = pages > 1 ? (page + 1) % pages : 0;
+            render();
+        }
+
+        tickClock();
+        setInterval(tickClock, 1000);
+        load();
+        setInterval(load, 60000);              // fresh data every minute
+        setInterval(nextPage, SECONDS * 1000); // next page (also redraws the time line)
+        window.addEventListener('resize', render);
+    </script>
+</body>
+</html>

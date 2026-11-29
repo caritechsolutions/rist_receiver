@@ -158,7 +158,8 @@ async def require_auth(request: Request):
 
 # Public endpoints that don't require auth.
 # "/" must be matched exactly: as a prefix it matches every path and switches the login check off.
-PUBLIC_PATHS = ["/auth/login", "/auth/status", "/auth/logout", "/docs", "/openapi.json"]
+# "/public/" holds read-only data meant for open display (the signage TV guide).
+PUBLIC_PATHS = ["/auth/login", "/auth/status", "/auth/logout", "/docs", "/openapi.json", "/public/"]
 PUBLIC_EXACT = ["/"]
 
 # Services on this box (rist-failover, the API's own keepalive calls) talk to the API over
@@ -2832,6 +2833,7 @@ async def revert_config():
 try:
     import psip_api
     app.include_router(psip_api.router, dependencies=[Depends(require_auth)])
+    app.include_router(psip_api.public_router)      # open, guide only
 except Exception as e:
     logger.warning(f"PSIP routes not loaded: {e}")
 
